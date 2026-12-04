@@ -33,7 +33,7 @@ export const OBJECTS: readonly WorldObject[] = [
   object('box', 'box', 'storage', 14.4, -5.4, .9, .9, .9, ['movable', 'climbable', 'liftable']),
   object('platform', 'platform', 'storage', 17.2, -7.8, 1.8, 1.8, 1.8, ['climbable']),
   object('key', 'key', 'storage', 17, -7.35, .15, .3, 1.95, ['collectible']),
-  object('locked-door', 'door', 'hallway', 18.5, -.2, .8, .2, 1.8, ['openable']),
+  object('locked-door', 'door', 'hallway', 18.5, -2.85, .8, .2, 1.5, ['openable']),
 ];
 export const NORMAL: Record<Area, readonly string[]> = {
   hallway: [], sitting: ['talk', 'join', 'sit', 'listen'],

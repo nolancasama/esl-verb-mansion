@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { VERBS } from '../language/vocab';
 import { HIDDEN, insideFloor, NORMAL, OBJECTS, PHYSICS, type Area } from '../data/world';
 import { clearAt, distance } from './collision';
+import { GENERIC_LINES, TEXT } from '../data/remarks';
 import { Mansion, type Snapshot } from './simulation';
 
 const tick = PHYSICS.tick;
@@ -395,5 +396,54 @@ describe('hidden discoveries and every recognised word', () => {
     expect(command(sim, 'hit').lastResponseKind).toBe('refused');
     expect(command(sim, 'nonsenseword').lastResponseKind).toBe('unknown');
     expect(command(sim, 'こんにちは').lastResponseKind).toBe('unknown');
+  });
+});
+
+describe('context, remarks and staging', () => {
+  it('a bare verb is about the closest thing, and only when it is close', () => {
+    const sim = new Mansion(); place(sim, 'storage');
+    expect(command(sim, 'eat').lastRemark).toContain('木の箱は食べられない');
+    expect(command(sim, 'talk').lastRemark).toContain('あるわけないよね');
+    sim.place('storage', 18.9, -3.5);
+    expect(command(sim, 'eat').lastRemark).not.toContain('箱');
+  });
+  it('refuses to hurt the dog or a person with different words, without selection', () => {
+    const sim = new Mansion(); place(sim, 'dog');
+    expect(command(sim, 'kick')).toMatchObject({ lastRemark: TEXT.gentleDog, lastResponseKind: 'refused' });
+    sim.place('sitting', -.2, -6);
+    expect(command(sim, 'hit')).toMatchObject({ lastRemark: TEXT.gentlePerson, lastResponseKind: 'refused' });
+  });
+  it('a capable target still wins over a closer unsuitable object', () => {
+    const sim = new Mansion(); sim.place('dog', 9.7, -6.9);
+    expect(command(sim, 'touch').discoveries.dog).toEqual(['touch']);
+  });
+  it('no known verb falls back to the generic lines in an empty spot', () => {
+    for (const { id } of VERBS) {
+      const sim = new Mansion(); sim.place('hallway', 4, -1.4);
+      expect(GENERIC_LINES, id).not.toContain(command(sim, id).lastRemark);
+    }
+  });
+  it('walking interrupts a gesture', () => {
+    const sim = new Mansion(); sim.place('hallway', 4, -1.4);
+    sim.submit('ski'); sim.step(.2); expect(sim.snapshot().timeline).not.toBeNull();
+    sim.move(1, 0); sim.step(.5); expect(sim.snapshot().timeline).toBeNull();
+    expect(sim.snapshot().player.x).toBeGreaterThan(4.8);
+  });
+  it.each(['touch', 'love', 'like', 'talk'])('%s stands beside the dog, face to face', verb => {
+    const sim = new Mansion(); place(sim, 'dog'); sim.submit(`${verb} dog`);
+    for (let i = 0; i < 400 && sim.snapshot().timeline?.phase !== 'contact'; i++) sim.step(tick);
+    const { player, dog, timeline } = sim.snapshot();
+    expect(timeline?.phase).toBe('contact');
+    expect(Math.abs(player.x - dog.x)).toBeGreaterThan(.5);
+    expect(Math.abs(player.z - dog.z)).toBeLessThan(.15);
+    expect(Math.cos(player.facing - dog.facing)).toBeLessThan(-.9);
+  });
+  it('sits centred on the seat, facing forward', () => {
+    const sim = new Mansion(); place(sim, 'sitting');
+    const { player } = command(sim, 'sit');
+    expect(player).toMatchObject({ clip: 'sit', facing: 0 });
+    const chair = OBJECTS.find(o => o.kind === 'chair' && distance(o, player) < .2);
+    expect(chair).toBeDefined();
+    expect(player.x).toBeCloseTo(chair!.x, 3);
   });
 });

@@ -44,12 +44,21 @@ export class HumanRig {
   private knee = new THREE.Vector3();
   private foot = new THREE.Vector3();
 
-  constructor(color: number) {
+  private pelvis = 0.76;
+  private lean = 0;
+  private twist = 0;
+  private leftHand = [-0.29, -0.07, 0];
+  private rightHand = [0.29, -0.07, 0];
+  private lastTime = 0;
+
+  constructor(color: number, hairColor = 0x343349) {
+    const hair = new THREE.MeshLambertMaterial({ color: hairColor });
     const shirt = new THREE.MeshLambertMaterial({ color });
     this.root.add(this.body);
     part(this.body, shirt, [0.4, 0.43, 0.25], [0, 0.25, 0]);
     part(this.body, palette.skin, [0.29, 0.31, 0.28], [0, 0.61, 0]);
-    part(this.body, palette.hair, [0.32, 0.12, 0.30], [0, 0.79, -0.01]);
+    part(this.body, hair, [0.32, 0.12, 0.30], [0, 0.79, -0.01]);
+    part(this.body, hair, [0.32, 0.22, 0.08], [0, 0.66, -0.14]);
     // Two eyes share one inexpensive geometry / draw call.
     const eyes = new THREE.InstancedMesh(cube, palette.eyes, 2);
     const matrix = new THREE.Matrix4();
@@ -103,8 +112,13 @@ export class HumanRig {
     switch (clip) {
       case 'talk': left = [-0.48, 0.35 + wave * 0.1, 0.28]; right = [0.25, 0.12, 0.32]; break;
       case 'join': left = [-0.56, 0.63 + wave * 0.1, 0.12]; right = [0.55, 0.48 - wave * 0.1, 0.17]; twist = wave * 0.15; break;
-      case 'listen': right = [0.2, 0.64, 0.13]; left = [-0.26, 0, 0]; lean = 0.15; twist = Math.sin(time * 4) * 0.05; break;
-      case 'sit': sitting = true; pelvis = 0.48; left = [-0.24, 0.12, 0.24]; right = [0.24, 0.12, 0.24]; break;
+      case 'listen': right = [0.34, 0.62, 0.04]; left = [-0.26, 0, 0]; lean = 0.22; twist = Math.sin(time * 4) * 0.05; break;
+      case 'sit': {
+        // Stand in front of the seat, then lower onto it.
+        const down = Math.max(0, Math.min(1, (progress - 0.2) / 0.5));
+        sitting = down > 0.35; pelvis = 0.76 - 0.2 * down; lean = Math.sin(down * Math.PI) * 0.35; left = [-0.24, 0.12, 0.24]; right = [0.24, 0.12, 0.24]; break;
+      }
+      case 'sit-floor': sitting = true; pelvis = 0.16; left = [-0.34, 0, -0.2]; right = [0.34, 0, -0.2]; lean = -0.12; break;
       case 'touch': crouch = true; pelvis = 0.39; lean = 0.36; right = [0.18, 0.08, 0.56 + wave * 0.05]; left = [-0.3, 0.12, 0.18]; break;
       case 'love': crouch = true; pelvis = 0.38; lean = 0.32; left = [-0.34, 0.12, 0.54]; right = [0.34, 0.12, 0.54]; break;
       case 'like': left = [-0.07, 0.38, 0.36]; right = [0.07, 0.38, 0.36]; twist = Math.sin(time * 5) * 0.07; break;
@@ -130,19 +144,38 @@ export class HumanRig {
       case 'crawl': pelvis = 0.24; lean = 1.0; left = [-0.3, -0.15, 0.4]; right = [0.3, -0.15, 0.4]; stride = gait * 0.16; break;
       case 'read': case 'study': left = [-0.13, 0.29, 0.39]; right = [0.13, 0.29, 0.39]; lean = 0.12; break;
       case 'open': right = [0.28, 0.18, 0.45]; twist = progress * 0.5; break;
+      case 'eat': right = [0.05, 0.46 + Math.abs(wave) * 0.1, 0.3]; left = [-0.1, 0.2, 0.3]; break;
+      case 'write': right = [0.1 + Math.sin(time * 7) * 0.2, 0.5 + Math.sin(time * 13) * 0.08, 0.42]; break;
+      case 'scrub': right = [0.15 + wave * 0.18, 0.15, 0.42]; left = [-0.15 + wave * 0.18, 0.15, 0.42]; lean = 0.3; break;
+      case 'reach': right = [0.16, 0.38, 0.2 + Math.sin(progress * Math.PI) * 0.35]; lean = 0.12; break;
+      case 'dig': crouch = true; pelvis = 0.42; lean = 0.6; left = [-0.12, -0.1 + wave * 0.12, 0.4]; right = [0.12, -0.1 - wave * 0.12, 0.4]; break;
+      case 'wobble': left = [-0.6, 0.3 + wave * 0.2, 0.1]; right = [0.6, 0.3 - wave * 0.2, 0.1]; pelvis = 0.64; twist = 0.5; lean = wave * 0.2; stride = 0.2; break;
+      case 'shrug': left = [-0.42, 0.22, 0.2]; right = [0.42, 0.22, 0.2]; twist = Math.sin(time * 4) * 0.12; break;
+      case 'shake': left = [-0.2, 0.25, 0.4]; right = [0.2, 0.25, 0.4]; twist = Math.sin(time * 12) * 0.3; break;
       case 'turn': twist = progress * Math.PI * 2; break;
     }
+    // Ease between poses; cyclic motion stays lively because the rate is high.
+    const ease = 1 - Math.exp(-Math.min(0.1, Math.max(0, time - this.lastTime)) * 16);
+    this.lastTime = time;
+    this.pelvis += (pelvis - this.pelvis) * ease; pelvis = this.pelvis;
+    this.lean += (lean - this.lean) * ease; lean = this.lean;
+    this.twist = clip === 'turn' || Math.abs(this.twist) > Math.PI ? twist : this.twist + (twist - this.twist) * ease; twist = this.twist;
+    for (let i = 0; i < 3; i++) { this.leftHand[i] += (left[i] - this.leftHand[i]) * ease; this.rightHand[i] += (right[i] - this.rightHand[i]) * ease; }
+    left = this.leftHand; right = this.rightHand;
     this.body.position.y = pelvis;
-    this.body.position.z = sitting ? -0.26 : 0;
+    const seat = sitting && clip === 'sit' ? -0.2 : 0;
+    this.body.position.z = seat;
     this.body.rotation.set(lean, twist, 0);
     this.arm(0, left[0], left[1], left[2]);
     this.arm(1, right[0], right[1], right[2]);
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1;
-      this.hip.set(side * 0.11, pelvis, sitting ? -0.26 : 0);
-      this.foot.set(side * 0.13, 0.08, (i === 0 ? stride : -stride) + (sitting ? 0.2 : 0));
+      this.hip.set(side * 0.11, pelvis, seat);
+      this.foot.set(side * 0.13, 0.08, (i === 0 ? stride : -stride) + (clip === 'sit-floor' ? 0.62 : sitting ? 0.24 : 0));
       this.knee.addVectors(this.hip, this.foot).multiplyScalar(0.5);
-      this.knee.z += sitting ? 0.33 : crouch ? 0.27 : 0.04;
+      if (clip === 'sit' && sitting) this.knee.set(this.hip.x, pelvis - 0.02, 0.24);
+      else if (clip === 'sit-floor') this.knee.y += 0.12;
+      else this.knee.z += crouch ? 0.27 : 0.04;
       segment(this.legs[i][0], this.hip, this.knee, 0.13);
       segment(this.legs[i][1], this.knee, this.foot, 0.11);
       this.legs[i][2].position.copy(this.foot);

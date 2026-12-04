@@ -26,7 +26,7 @@ export class MansionUI {
   private toastUntil = 0;
   private bubbleUntil = 0;
   private bubbleTarget = 'player';
-  private seenRemark = '';
+  private remarkUntil = 0;
   private counterSignature = '';
 
   constructor(host: HTMLElement, audio: MansionAudio, submit: (command: string) => void, clearMovement: () => void) {
@@ -62,7 +62,7 @@ export class MansionUI {
       this.input.value = '';
       this.input.blur();
       clearMovement();
-      if (command) { this.lastCommand = command; this.hint.hidden = true; submit(command); }
+      if (command) { this.remark.replaceChildren(); this.lastCommand = command; this.hint.hidden = true; submit(command); }
     });
     this.input.addEventListener('compositionstart', () => { this.composing = true; });
     this.input.addEventListener('compositionend', () => { this.composing = false; });
@@ -141,10 +141,10 @@ export class MansionUI {
       this.counter.innerHTML = count ? `発見した<ruby>動詞<rt>どうし</rt></ruby>：${count.found} / ${count.total}` : '';
     }
     this.key.hidden = !snapshot.key.held;
-    const targetId = snapshot.selected ?? snapshot.timeline?.target;
+    const targetId = snapshot.selected ?? snapshot.nearby;
     const target = OBJECTS.find(object => object.id === targetId);
     const targetArea = target?.kind === 'dog' ? snapshot.dog.area : target?.area;
-    this.targetLabel.hidden = !project || !target || targetArea !== snapshot.area || (target.id === 'key' && snapshot.key.held);
+    this.targetLabel.hidden = !project || !target || !!snapshot.timeline || snapshot.player.clip === 'sit' || !this.bubble.hidden || targetArea !== snapshot.area || (target.id === 'key' && snapshot.key.held);
     if (!this.targetLabel.hidden && target && project) {
       const dynamic = target.id === 'box' ? snapshot.box : target.id === 'dog' ? snapshot.dog : snapshot.npcs.find(npc => npc.id === target.id) ?? target;
       const screen = project({ x: dynamic.x, y: target.height + .24, z: dynamic.z });
@@ -153,10 +153,7 @@ export class MansionUI {
       this.targetLabel.style.left = `${screen.x}px`;
       this.targetLabel.style.top = `${screen.y}px`;
     }
-    if (snapshot.lastRemark !== this.seenRemark) {
-      this.seenRemark = snapshot.lastRemark;
-      this.remark.innerHTML = snapshot.lastRemark;
-    }
+    if (snapshot.time > this.remarkUntil) this.remark.replaceChildren();
     const signature = JSON.stringify([snapshot.discoveries, snapshot.hidden]);
     if (signature !== this.collectionSignature) {
       this.collectionSignature = signature;
@@ -213,7 +210,7 @@ export class MansionUI {
       this.bubble.hidden = false;
       this.bubbleUntil = time + 2.4;
     }
-    if (event.type === 'remark' && event.text) this.remark.innerHTML = event.text;
+    if (event.type === 'remark' && event.text) { this.remark.innerHTML = event.text; this.remarkUntil = time + 5; }
   }
 
   showNoWebGL(): void {

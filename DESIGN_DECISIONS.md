@@ -67,3 +67,14 @@ The user's plan was accepted as the base (see `SPEC.md`). These points were adde
   door state, and renderer counters are exposed through a detached JSON snapshot.
   Only `?test=1` adds player placement and fixed-step fast-forward. Helpers cannot
   grant discoveries or move puzzle objects.
+
+## 2026-12-04 - After the first browser review
+- **Turned camera, world-axis movement.** The first head-on view hid the dog behind the player and flattened the box/platform heights.
+  The camera is now turned about 20 degrees and lower. Movement keys stay on the room's axes, so pushing the box in straight lines and
+  walking through doors stays easy. Rejected: rotating input to match the screen.
+- **Partners stand side by side.** Actions on the dog or a person approach from the left or right, so the camera sees both.
+- **A bare verb is about the nearest thing** (within 2 m) even if it can't do it: "eat" by the box, "kick" by the dog. A suitable
+  target still wins. The nearest object's noun label is shown, so the player knows what a verb will be about.
+- **Every known verb has its own lines and a gesture.** Generic "can't do that" lines made experimenting dull. Walking interrupts a gesture.
+- **speak = talk, see = look** count as the same deed, so a correct synonym is not punished.
+- **Hallway camera follows the player**; door signs are pictures, so they don't give words away.

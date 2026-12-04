@@ -2,7 +2,7 @@ import { parseCommand } from '../language/parser';
 import { NOUNS } from '../language/vocab';
 import { areaAt, HIDDEN, NORMAL, OBJECTS, PHYSICS, ROOMS, type Area, type WorldObject } from '../data/world';
 import { Remarks, TEXT } from '../data/remarks';
-import { ACTIONS, type ActionDefinition } from './actions';
+import { ACTIONS, ALIASES, MIMES, type ActionDefinition } from './actions';
 import { approachPath, clearAt, distance, surfaceAt, type Point } from './collision';
 import { targetFor } from './targets';
 
@@ -16,12 +16,14 @@ export interface Snapshot {
   area: Area; player: Player; dog: Dog; box: Point; key: { held: boolean }; lockedDoorOpen: boolean; npcs: NPC[];
   counters: Record<Area, { found: number; total: number }>; hidden: Record<Area, string[]>;
   discoveries: Record<Area, string[]>; lastRemark: string; lastResponseKind: ResponseKind; selected: string | null;
+  /** Closest object within arm's walk: the one a bare verb is about. */
+  nearby: string | null;
   timeline: Timeline | null; time: number; doors: Record<string, number>;
   props: { ball: { x: number; y: number; z: number } };
 }
 interface RunningAction {
   verb: string; target?: WorldObject; area: Area; duration: number; elapsed: number; path: Point[];
-  pathTime: number; phase: Timeline['phase']; success: boolean; applied: boolean;
+  pathTime: number; phase: Timeline['phase']; success: boolean; applied: boolean; mime?: boolean;
   start: { x: number; y: number; z: number }; end?: { x: number; y: number; z: number };
   boxStart?: Point; boxEnd?: Point; clip: string;
   travelPath?: Point[];
@@ -75,7 +77,7 @@ export class Mansion {
     const counters = {} as Snapshot['counters'];
     for (const area of Object.keys(NORMAL) as Area[]) counters[area] = { found: this.discoveries[area].length, total: NORMAL[area].length };
     return JSON.parse(JSON.stringify({ area: this.area, player: this.player, dog: this.dog, box: this.box, key: { held: this.keyHeld }, lockedDoorOpen: this.doorOpen, npcs: this.npcs,
-      counters, hidden: this.hidden, discoveries: this.discoveries, lastRemark: this.lastRemark, lastResponseKind: this.lastResponseKind, selected: this.selected,
+      counters, hidden: this.hidden, discoveries: this.discoveries, lastRemark: this.lastRemark, lastResponseKind: this.lastResponseKind, selected: this.selected, nearby: this.nearest(1.6)?.id ?? null,
       timeline: this.running ? { verb: this.running.verb, target: this.running.target?.id ?? null, phase: this.running.phase, progress: this.running.elapsed / this.running.duration } : null,
       time: this.time, doors: this.doors, props: { ball: this.ball } }));
   }
@@ -94,7 +96,7 @@ export class Mansion {
     this.movement = length > 1 ? { x: x / length, z: z / length } : { x, z };
     if (length) {
       this.lastMovement = { ...this.movement }; this.movementAge = 0;
-      if (this.running?.phase === 'approach') this.cancelAction();
+      if (this.running?.phase === 'approach' || this.running?.mime) this.cancelAction();
       if (this.seated) { this.standUp(); this.player.clip = 'idle'; }
     }
   }
@@ -103,9 +105,11 @@ export class Mansion {
     if (parsed.kind === 'empty') return;
     if (this.running) { this.remark(TEXT.busy, 'refused'); return; }
     if (parsed.kind !== 'command') {
-      this.remark(parsed.kind === 'japanese' ? TEXT.japanese : parsed.kind === 'unknown' || parsed.kind === 'ambiguous-spelling' ? TEXT.unknown : parsed.kind === 'unknown-noun' ? 'どれのことかな？ 名前をたしかめてね。' : 'ひとつだけ、入力してね。', parsed.kind === 'japanese' || parsed.kind === 'unknown' || parsed.kind === 'ambiguous-spelling' ? 'unknown' : 'clarify'); return;
+      this.remark(parsed.kind === 'japanese' ? TEXT.japanese : parsed.kind === 'ambiguous-spelling' ? TEXT.spelling : parsed.kind === 'unknown' ? TEXT.unknown : parsed.kind === 'unknown-noun' ? 'どれのことかな？ 名前をたしかめてね。' : 'ひとつだけ、入力してね。', parsed.kind === 'japanese' || parsed.kind === 'unknown' || parsed.kind === 'ambiguous-spelling' ? 'unknown' : 'clarify'); return;
     }
-    const { verb, noun } = parsed;
+    const { noun } = parsed;
+    let verb = ALIASES[parsed.verb] ?? parsed.verb;
+    if (['grab', 'hold', 'have'].includes(verb) && !this.keyHeld && this.area === 'storage' && (noun === 'key' || !noun && this.selected === 'key')) verb = 'get';
     const definition = ACTIONS[verb] ?? { duration: 1 };
     const objects = this.objects().filter(o => o.area === this.area);
     const feedingDog = verb === 'feed' && (!noun || ['dog', 'food', 'bowl'].includes(noun)) && (!this.selected || ['dog', 'food', 'bowl'].includes(objects.find(o => o.id === this.selected)?.kind ?? ''));
@@ -113,18 +117,39 @@ export class Mansion {
     if (result.kind === 'clarify') { this.remark(`どれに？ ${result.targets.map(o => `${NOUNS.find(n => n.id === o.kind)?.ja ?? o.kind} / ${o.kind}`).join('、')}`, 'clarify'); return; }
     const target = result.target;
     if (parsed.corrected) this.events.push({ type: 'say', text: parsed.corrected });
-    if (['kick', 'hit'].includes(verb) && target && ['dog', 'person'].includes(target.kind)) { this.remark(TEXT.gentle, 'refused'); return; }
+    // A bare verb is about whatever is close by, even when that thing cannot do it: that is where the jokes are.
+    const context = target ?? (noun ? undefined : this.nearest(2));
+    const contextKind = context?.kind ?? noun;
+    const rough = verb === 'kick' || verb === 'hit';
+    if (rough && (contextKind === 'dog' || contextKind === 'person')) {
+      this.mime(verb, 'shake', context); this.remark(contextKind === 'dog' ? TEXT.gentleDog : TEXT.gentlePerson, 'refused'); return;
+    }
     if (verb === 'stand') this.standUp();
-    if (verb === 'talk' && target?.kind === 'box') { this.begin(verb, definition, target, false, 'talk-box'); this.remark(this.remarks.choose(verb, target.kind, this.area), 'fun'); return; }
-    if (!ACTIONS[verb] || definition.capability && !target?.capabilities.includes(definition.capability)) { this.remark(this.remarks.choose(verb, target?.kind ?? noun, this.area), 'refused'); return; }
-    if (['kick', 'hit'].includes(verb) && target?.kind !== 'box') { this.remark(this.remarks.choose(verb, target?.kind, this.area), 'refused'); return; }
+    const impossible = !ACTIONS[verb] || (rough ? context?.kind !== 'box' : !!definition.capability && !target?.capabilities.includes(definition.capability));
+    if (impossible) {
+      const mime = MIMES[verb];
+      this.mime(verb, mime?.clip ?? 'shrug', context);
+      this.remark(this.remarks.choose(verb, contextKind, this.area), mime?.fun ? 'fun' : 'refused');
+      return;
+    }
     if (verb === 'feed' && (this.dog.area !== this.area || !objects.some(o => o.kind === 'food'))) { this.remark('おなかのすいた子と、えさはどこかな。', 'refused'); return; }
     if (verb === 'play' && this.area !== 'sitting' && !objects.some(o => o.kind === 'ball')) { this.remark('あそぶものがないね。', 'refused'); return; }
     if ((verb === 'push' || verb === 'pull') && this.player.y > .1) { this.remark('まず、ゆかにおりよう。', 'refused'); return; }
     if (target && definition.approach && distance(this.player, target) - Math.max(target.width, target.depth) / 2 > PHYSICS.approachLimit) { this.remark(TEXT.distant, 'refused'); return; }
     if (this.seated && verb !== 'sit') this.standUp();
-    this.begin(verb, definition, target, true, verb === 'talk' && target?.kind === 'dog' ? 'talk-dog' : definition.clip ?? verb);
-    if (this.running && ['swim', 'fly', 'dance', 'sing', 'think', 'read', 'study', 'hide', 'lift', 'kick', 'hit'].includes(verb)) this.remark(this.remarks.choose(verb, target?.kind, this.area), 'fun');
+    this.begin(verb, definition, rough ? context : target, true, verb === 'talk' && target?.kind === 'dog' ? 'talk-dog' : definition.clip ?? verb);
+    if (this.running && ['look', 'swim', 'fly', 'dance', 'sing', 'think', 'read', 'study', 'hide', 'lift', 'kick', 'hit'].includes(verb)) this.remark(this.remarks.choose(verb, contextKind, this.area), 'fun');
+  }
+  private nearest(range: number): WorldObject | undefined {
+    const gap = (o: WorldObject) => Math.max(0, distance(this.player, o) - Math.max(o.width, o.depth) / 2);
+    return this.objects().filter(o => o.area === this.area && o.kind !== 'rug' && gap(o) <= range).sort((a, b) => gap(a) - gap(b))[0];
+  }
+  /** A short gesture with no effect on the world. Walking interrupts it. */
+  private mime(verb: string, clip: string, about?: WorldObject): void {
+    if (this.seated || !this.player.grounded) return;
+    if (about) this.face(about);
+    this.running = { verb, target: about, area: this.area, duration: clip === 'sit-floor' ? 1.8 : 1.3, elapsed: 0, path: [], pathTime: 0, phase: 'prepare', success: false, applied: false, mime: true, start: { ...this.player }, clip };
+    this.player.action = verb; this.player.clip = clip;
   }
   private begin(verb: string, def: ActionDefinition, target: WorldObject | undefined, success: boolean, clip: string): void {
     const a: RunningAction = { verb, target, area: this.area, duration: def.duration, elapsed: 0, path: [], pathTime: 0, phase: 'prepare', success, applied: false, start: { x: this.player.x, y: this.player.y, z: this.player.z }, clip };
@@ -133,7 +158,7 @@ export class Mansion {
     if (target) this.face(target);
     if (verb === 'get') {
       a.success = !!target && target.height - this.player.y <= PHYSICS.handHeight && distance(this.player, target) <= PHYSICS.handReach;
-      if (!a.success) { a.clip = this.player.clip = 'get-failed'; this.remark(TEXT.high, 'refused'); }
+      if (!a.success) { a.clip = this.player.clip = 'get-failed'; this.remark(target && target.height - this.player.y <= PHYSICS.handHeight ? TEXT.aside : TEXT.high, 'refused'); }
     }
     if (verb === 'open' && !this.keyHeld) { a.success = false; this.remark(TEXT.locked, 'refused'); }
     if (verb === 'climb') {
@@ -155,8 +180,12 @@ export class Mansion {
     if (verb === 'stay') { this.dog.following = false; this.dog.mode = 'stay'; this.trail = []; }
     if (def.approach && target && a.success) {
       const approachObject = verb === 'feed' ? this.objects().find(o => o.kind === 'food' && o.area === this.area)! : target;
-      const gap = ['love', 'touch', 'talk', 'play'].includes(verb) && target.kind === 'dog' ? .55 : verb === 'listen' ? 1 : .28;
+      const living = target.kind === 'dog' || target.kind === 'person';
+      const gap = living && verb !== 'feed' ? (verb === 'love' || verb === 'touch' ? .4 : .6) : .28;
       let goal = this.edgePoint(approachObject, gap);
+      // Chairs face the camera; the locked door faces the hallway. Both are used from the front.
+      if (verb === 'sit' || verb === 'open') goal = { x: target.x, z: target.z + target.depth / 2 + .28 };
+      if (living && verb !== 'feed') goal = this.besidePoint(target, gap) ?? goal;
       if (!clearAt(goal.x, goal.z, this.player.y, this.objects())) {
         const choices = [
           { x: approachObject.x, z: approachObject.z + approachObject.depth / 2 + gap },
@@ -170,6 +199,7 @@ export class Mansion {
         const group = this.npcs;
         goal = { x: (group[0].x + group[1].x) / 2, z: (group[0].z + group[1].z) / 2 + 1.1 };
       }
+      if (verb === 'listen') goal = { x: (this.npcs[0].x + this.npcs[1].x) / 2, z: (this.npcs[0].z + this.npcs[1].z) / 2 + 1.75 };
       if (verb === 'push' || verb === 'pull') {
         const faces = this.boxFaces(target).filter(p => clearAt(p.x, p.z, 0, this.objects())).sort((u, v) => distance(u, this.player) - distance(v, this.player));
         if (!faces.length) { this.cancelAction(); this.remark(TEXT.path, 'refused'); return; }
@@ -187,6 +217,9 @@ export class Mansion {
   private ready(a: RunningAction): void {
     a.start = { x: this.player.x, y: this.player.y, z: this.player.z }; a.phase = 'prepare'; this.player.clip = a.clip;
     if (a.target) this.face(a.target);
+    if (a.verb === 'listen') this.face({ x: (this.npcs[0].x + this.npcs[1].x) / 2, z: (this.npcs[0].z + this.npcs[1].z) / 2 });
+    if (a.verb === 'sit') this.player.facing = 0;
+    if (a.target?.kind === 'dog' && a.verb !== 'feed') this.dog.facing = Math.atan2(this.player.x - this.dog.x, this.player.z - this.dog.z);
     if ((a.verb === 'push' || a.verb === 'pull') && a.target) this.prepareBox(a);
     if (a.verb === 'sit' && a.target) a.end = { x: a.target.x, z: a.target.z + .13, y: 0 };
     if (a.verb === 'feed' && a.target) {
@@ -209,6 +242,15 @@ export class Mansion {
   private boxFaces(box: WorldObject): Point[] {
     const offset = box.width / 2 + .28;
     return [{ x: box.x + offset, z: box.z }, { x: box.x - offset, z: box.z }, { x: box.x, z: box.z + offset }, { x: box.x, z: box.z - offset }];
+  }
+  /** Stand left or right of someone, so the fixed camera sees both partners. Avoids squeezing between two people. */
+  private besidePoint(target: WorldObject, gap: number): Point | undefined {
+    const others = this.objects().filter(o => o.kind === 'person' && o.id !== target.id && o.area === this.area);
+    const cost = (p: Point) => distance(p, this.player) + (others.some(o => distance(o, p) < 1.2) ? 5 : 0);
+    return [1, -1].map(side => ({ x: target.x + side * (target.width / 2 + gap), z: target.z }))
+      .filter(p => areaAt(p.x, p.z) === this.area && clearAt(p.x, p.z, this.player.y, this.objects()))
+      .sort((a, b) => cost(a) - cost(b))
+      .find(p => distance(p, this.player) < .1 || approachPath(this.player, p, this.player.y, this.objects(), this.area, areaAt));
   }
   private edgePoint(target: WorldObject, gap: number): Point {
     const dx = this.player.x - target.x, dz = this.player.z - target.z;
@@ -402,7 +444,7 @@ export class Mansion {
   private advanceDog(dt: number): void {
     const before = this.dog.area;
     const previous = { x: this.dog.x, z: this.dog.z };
-    const engaged = !!this.running && this.running.phase !== 'approach' && (this.running.target?.kind === 'dog' || this.running.verb === 'feed');
+    const engaged = !!this.running && !this.running.mime && (this.running.target?.kind === 'dog' || this.running.verb === 'feed');
     if (this.dogActionPath.length) {
       let budget = PHYSICS.dogSpeed * dt;
       while (this.dogActionPath.length && budget > .0001) {

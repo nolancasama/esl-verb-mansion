@@ -1,25 +1,24 @@
-# Current state
+# Current State
 
-The playable prototype implements the four connected areas, shared capability-based
-actions, height-aware fixed-step simulation, persistent session puzzle state,
-following dog, conversation NPCs, primitive three.js rigs, Japanese UI, dictionary,
-collection and optional synthesised audio. The finished language layer is unchanged.
+## Status
+Playable prototype, live at https://nolancasama.github.io/esl-verb-mansion/ (push to `main` deploys through GitHub Actions).
 
-Simulation inputs are `Mansion.move`, `submit`, `select` and `step`. The detached
-`window.__mansion.snapshot()` is the semantic acceptance surface: player and dog
-clips, action phase/progress/target, following mode, door state, key, box, NPCs,
-per-area discoveries, hidden discoveries and counters, response kind, focus and
-render statistics. Player-only placement and fast-forward are available under
-`?test=1`; there are no discovery-granting helpers.
+## What Exists
+Hallway and three rooms, 14 normal and 4 hidden discoveries, following dog, movable box and key puzzle, locked closet,
+bare-verb context remarks, gestures for verbs with nothing to act on, collection, dictionary, synthesised sound, English TTS.
+- `src/language` parser and lookup; `src/data` rooms, objects, remarks; `src/sim` headless simulation (`Mansion`);
+  `src/view` three.js; `src/ui`; `src/audio`.
+- To add a room: data in `src/data/world.ts` and `remarks.ts`. The room shell, door positions and `insideFloor` bounds still assume
+  three 7x7 rooms north of the hallway, and new furniture kinds need a shape in `src/view/scene.ts`.
 
-Unit, browser functional, visual-evidence and render-budget specifications are
-included. Implementation validation: `npm test` passed all 338 tests across three
-files; `npm run build` passed, including typechecking browser specifications.
-Browser acceptance belongs to the controller and has not been run by
-the implementation agent. No screenshots or measured WebGL renderer evidence have
-been produced during implementation. Visual judgment and physical Chromebook
-performance remain unverified.
+## Verified 2026-12-04
+348 unit tests; 11 browser tests (functional, visual, budget) on GTX 1080 Chromium. Max 79 draw calls and about 2,400 triangles in the
+evidence shots. Screenshots reviewed by eye.
 
-Prototype limits: flat primitive art; no reload persistence; no external assets,
-runtime network calls, or additional runtime dependencies. There is no deployment
-or commit in this implementation task.
+## Known Issues
+- Not tried on a physical Chromebook, and not tried with students.
+- Placeholder art. In "play", the dog can run through the player while fetching.
+- Progress is lost on reload (on purpose for now).
+
+## Next Steps
+Classroom or self play-test of the discovery loop; adjust remarks and discoveries. Only then add rooms or improve visuals.
