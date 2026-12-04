@@ -1,0 +1,48 @@
+# Design Decisions
+
+This file records meaningful product, UX, visual, architectural, or behavioral decisions for this project.
+
+For each significant decision, record:
+
+- Date
+- What was decided or changed
+- Why
+- Previous approach, if relevant
+- Rejected alternatives, if useful
+
+Only record decisions that may be useful to understand later.
+
+Do NOT record:
+- trivial UI adjustments
+- routine bug fixes
+- formatting changes
+- mechanical refactors with no design consequence
+- every individual code modification
+
+Git is the source of truth for detailed code-change history.
+
+A useful rule:
+
+> If a future developer or AI could reasonably ask, "Why is it designed this way?", record the answer here.
+
+## 2026-12-04 - Changes to the original prototype plan
+The user's plan was accepted as the base (see `SPEC.md`). These points were added or changed:
+
+- **Submitting a command gives movement back immediately.** WASD are also letters, so typing and walking must be
+  two clear modes. Enter switches in and out; otherwise students would have to click between every command.
+- **Japanese IME is handled explicitly.** Classroom machines often have it on: Enter during conversion must not submit,
+  full-width letters are accepted, kana gets a "type in English" hint instead of "unknown word".
+- **Strict typo rules.** Many target verbs are one letter apart (look/cook, sit/hit, like/hike). Only longer words are
+  corrected and only when a single verb is closest. The correction is shown so the right spelling is learned.
+- **Noun labels are shown, verbs never.** "push box" needs the noun, and nouns do not give away the answer.
+- **Box puzzle uses fixed real measurements** (box 0.9, climb 1.1, platform 1.8 m) and steps of 0.6 m. The box can't enter the
+  doorway zone, and can be pulled from corners, so the room can't be made unwinnable. Two solutions: climb
+  box then platform, or reach the key from a box placed close to it.
+- **Doors open automatically on approach.** Typing "open" for every passage would be a chore. The locked hallway
+  door is the one that needs the word, and opening it is the hallway's hidden discovery.
+- **Dog follows the player's trail** instead of general path-finding: it passes every door the player passed.
+- **Verbs like "like" and "love" keep their own gestures** (heart-hands vs. hug), since both are state verbs
+  and can only be told apart by the picture.
+- **No saving across reloads** in the prototype: Chromebooks are shared between students.
+- **No verb list, hints or remarks containing the answer in English.** Rejected: a "nearby verbs" helper.
+- Visual quality is deliberately deferred (user, 2026-12-04: "rough prototype, don't worry about visuals yet").
