@@ -46,3 +46,24 @@ The user's plan was accepted as the base (see `SPEC.md`). These points were adde
 - **No saving across reloads** in the prototype: Chromebooks are shared between students.
 - **No verb list, hints or remarks containing the answer in English.** Rejected: a "nearby verbs" helper.
 - Visual quality is deliberately deferred (user, 2026-12-04: "rough prototype, don't worry about visuals yet").
+
+## 2026-12-04 - Prototype implementation boundaries
+
+- The simulation owns fixed 60 Hz movement, action phases, object state, reactions
+  and discoveries. Rendering, UI and audio consume detached snapshots and events;
+  no DOM or three.js types enter the simulation. This makes the same puzzle usable
+  in headless tests and in the browser.
+- Rooms and capabilities live in shared data. One verb registry and target,
+  eligibility, approach, timeline and discovery pipeline serve every area. A small
+  A* grid routes local approaches around furniture; movement cancels an approach.
+- A following dog consumes actual player breadcrumbs with a per-step speed budget.
+  It has no blocking collision against the player and steps aside at close range,
+  preventing doorway traps without visible catch-up teleports.
+- The key sits toward the platform's front edge, rather than its exact centre, so
+  a player standing on the edge of a correctly placed box can reach it within the
+  specified 0.8 m horizontal hand reach. Climbing onto the platform remains the
+  other solution. Box travel is validated incrementally for partial moves.
+- Semantic action state (verb, target, phase and progress), dog mode, discoveries,
+  door state, and renderer counters are exposed through a detached JSON snapshot.
+  Only `?test=1` adds player placement and fixed-step fast-forward. Helpers cannot
+  grant discoveries or move puzzle objects.

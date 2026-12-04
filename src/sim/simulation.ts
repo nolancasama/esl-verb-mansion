@@ -1,0 +1,457 @@
+import { parseCommand } from '../language/parser';
+import { NOUNS } from '../language/vocab';
+import { areaAt, HIDDEN, NORMAL, OBJECTS, PHYSICS, ROOMS, type Area, type WorldObject } from '../data/world';
+import { Remarks, TEXT } from '../data/remarks';
+import { ACTIONS, type ActionDefinition } from './actions';
+import { approachPath, clearAt, distance, surfaceAt, type Point } from './collision';
+import { targetFor } from './targets';
+
+export type ResponseKind = 'normal' | 'hidden' | 'fun' | 'refused' | 'unknown' | 'clarify' | 'repeat';
+export interface SimEvent { type: 'discovery' | 'hidden' | 'remark' | 'say' | 'sound' | 'effect'; text?: string; verb?: string; area?: Area; cue?: string; effect?: string; target?: string }
+export interface Player { x: number; y: number; z: number; facing: number; action: string | null; clip: string; grounded: boolean }
+export interface Dog { area: Area; x: number; z: number; facing: number; mode: string; following: boolean; clip: string }
+export interface NPC { id: string; x: number; z: number; facing: number; clip: string }
+export interface Timeline { verb: string; phase: 'approach' | 'prepare' | 'contact' | 'recover'; progress: number; target: string | null }
+export interface Snapshot {
+  area: Area; player: Player; dog: Dog; box: Point; key: { held: boolean }; lockedDoorOpen: boolean; npcs: NPC[];
+  counters: Record<Area, { found: number; total: number }>; hidden: Record<Area, string[]>;
+  discoveries: Record<Area, string[]>; lastRemark: string; lastResponseKind: ResponseKind; selected: string | null;
+  timeline: Timeline | null; time: number; doors: Record<string, number>;
+  props: { ball: { x: number; y: number; z: number } };
+}
+interface RunningAction {
+  verb: string; target?: WorldObject; area: Area; duration: number; elapsed: number; path: Point[];
+  pathTime: number; phase: Timeline['phase']; success: boolean; applied: boolean;
+  start: { x: number; y: number; z: number }; end?: { x: number; y: number; z: number };
+  boxStart?: Point; boxEnd?: Point; clip: string;
+  travelPath?: Point[];
+  npcStarts?: Point[];
+  ballGoal?: Point;
+  ballSource?: { x: number; y: number; z: number };
+  ballCaught?: boolean;
+  dogReturn?: Point;
+}
+const emptyRooms = (): Record<Area, string[]> => ({ hallway: [], sitting: [], dog: [], storage: [] });
+const smooth = (n: number) => n * n * (3 - 2 * n);
+
+/** Headless world. All durations, gravity, reactions and discoveries run at exactly 60 Hz. */
+export class Mansion {
+  private player: Player = { x: 0, y: 0, z: -1.4, facing: Math.PI, action: null, clip: 'idle', grounded: true };
+  private dog: Dog = { area: 'dog', x: 8, z: -6.2, facing: 0, mode: 'idle', following: false, clip: 'idle' };
+  private box = { x: 14.4, z: -5.4 };
+  private keyHeld = false;
+  private doorOpen = false;
+  private npcs: NPC[] = [{ id: 'npc-a', x: -.8, z: -7, facing: Math.PI / 2, clip: 'talk' }, { id: 'npc-b', x: .8, z: -7.4, facing: -Math.PI / 2, clip: 'talk' }];
+  private discoveries = emptyRooms();
+  private hidden = emptyRooms();
+  private events: SimEvent[] = [];
+  private remarks = new Remarks();
+  private lastRemark = '';
+  private lastResponseKind: ResponseKind = 'fun';
+  private selected: string | null = null;
+  private running: RunningAction | null = null;
+  private movement = { x: 0, z: 0 };
+  private lastMovement = { x: 0, z: -1 };
+  private movementAge = Infinity;
+  private velocityY = 0;
+  private jumpVector = { x: 0, z: 0 };
+  private trail: Point[] = [];
+  private dogActionPath: Point[] = [];
+  private ball = { x: 6, y: .16, z: -7.5 };
+  private time = 0;
+  private accumulator = 0;
+  private seated = false;
+  private doors: Record<string, number> = { sitting: 0, dog: 0, storage: 0 };
+
+  objects(): WorldObject[] {
+    return OBJECTS.filter(o => !(o.id === 'key' && this.keyHeld)).map(o => {
+      if (o.id === 'box') return { ...o, ...this.box };
+      if (o.id === 'dog') return { ...o, x: this.dog.x, z: this.dog.z, area: this.dog.area };
+      const npc = this.npcs.find(n => n.id === o.id);
+      return npc ? { ...o, x: npc.x, z: npc.z } : { ...o };
+    });
+  }
+  snapshot(): Snapshot {
+    const counters = {} as Snapshot['counters'];
+    for (const area of Object.keys(NORMAL) as Area[]) counters[area] = { found: this.discoveries[area].length, total: NORMAL[area].length };
+    return JSON.parse(JSON.stringify({ area: this.area, player: this.player, dog: this.dog, box: this.box, key: { held: this.keyHeld }, lockedDoorOpen: this.doorOpen, npcs: this.npcs,
+      counters, hidden: this.hidden, discoveries: this.discoveries, lastRemark: this.lastRemark, lastResponseKind: this.lastResponseKind, selected: this.selected,
+      timeline: this.running ? { verb: this.running.verb, target: this.running.target?.id ?? null, phase: this.running.phase, progress: this.running.elapsed / this.running.duration } : null,
+      time: this.time, doors: this.doors, props: { ball: this.ball } }));
+  }
+  private get area(): Area { return areaAt(this.player.x, this.player.z); }
+  drainEvents(): SimEvent[] { const events = this.events; this.events = []; return events; }
+  select(id: string | null): void { this.selected = this.objects().some(o => o.id === id && o.area === this.area) ? id : null; }
+  /** Test placement relocates only the player; it never changes objects or grants progress. */
+  place(area: Area, x: number, z: number): void {
+    if (!ROOMS[area] || areaAt(x, z) !== area || !clearAt(x, z, 0, this.objects())) throw new Error('Unsafe test placement');
+    this.running = null; this.seated = false; this.velocityY = 0; this.player = { ...this.player, x, z, y: 0, grounded: true, action: null, clip: 'idle' }; this.move(0, 0); this.selected = null;
+    // A test teleport is not a trail segment. Route a following dog through doors normally.
+    if (this.dog.following) this.trail = this.routeBetween(this.dog, this.player);
+  }
+  move(x: number, z: number): void {
+    const length = Math.hypot(x, z);
+    this.movement = length > 1 ? { x: x / length, z: z / length } : { x, z };
+    if (length) {
+      this.lastMovement = { ...this.movement }; this.movementAge = 0;
+      if (this.running?.phase === 'approach') this.cancelAction();
+      if (this.seated) { this.standUp(); this.player.clip = 'idle'; }
+    }
+  }
+  submit(text: string): void {
+    const parsed = parseCommand(text);
+    if (parsed.kind === 'empty') return;
+    if (this.running) { this.remark(TEXT.busy, 'refused'); return; }
+    if (parsed.kind !== 'command') {
+      this.remark(parsed.kind === 'japanese' ? TEXT.japanese : parsed.kind === 'unknown' || parsed.kind === 'ambiguous-spelling' ? TEXT.unknown : parsed.kind === 'unknown-noun' ? 'どれのことかな？ 名前をたしかめてね。' : 'ひとつだけ、入力してね。', parsed.kind === 'japanese' || parsed.kind === 'unknown' || parsed.kind === 'ambiguous-spelling' ? 'unknown' : 'clarify'); return;
+    }
+    const { verb, noun } = parsed;
+    const definition = ACTIONS[verb] ?? { duration: 1 };
+    const objects = this.objects().filter(o => o.area === this.area);
+    const feedingDog = verb === 'feed' && (!noun || ['dog', 'food', 'bowl'].includes(noun)) && (!this.selected || ['dog', 'food', 'bowl'].includes(objects.find(o => o.id === this.selected)?.kind ?? ''));
+    const result = targetFor(definition, objects, this.player, feedingDog ? 'bowl' : noun, feedingDog ? null : this.selected);
+    if (result.kind === 'clarify') { this.remark(`どれに？ ${result.targets.map(o => `${NOUNS.find(n => n.id === o.kind)?.ja ?? o.kind} / ${o.kind}`).join('、')}`, 'clarify'); return; }
+    const target = result.target;
+    if (parsed.corrected) this.events.push({ type: 'say', text: parsed.corrected });
+    if (['kick', 'hit'].includes(verb) && target && ['dog', 'person'].includes(target.kind)) { this.remark(TEXT.gentle, 'refused'); return; }
+    if (verb === 'stand') this.standUp();
+    if (verb === 'talk' && target?.kind === 'box') { this.begin(verb, definition, target, false, 'talk-box'); this.remark(this.remarks.choose(verb, target.kind, this.area), 'fun'); return; }
+    if (!ACTIONS[verb] || definition.capability && !target?.capabilities.includes(definition.capability)) { this.remark(this.remarks.choose(verb, target?.kind ?? noun, this.area), 'refused'); return; }
+    if (['kick', 'hit'].includes(verb) && target?.kind !== 'box') { this.remark(this.remarks.choose(verb, target?.kind, this.area), 'refused'); return; }
+    if (verb === 'feed' && (this.dog.area !== this.area || !objects.some(o => o.kind === 'food'))) { this.remark('おなかのすいた子と、えさはどこかな。', 'refused'); return; }
+    if (verb === 'play' && this.area !== 'sitting' && !objects.some(o => o.kind === 'ball')) { this.remark('あそぶものがないね。', 'refused'); return; }
+    if ((verb === 'push' || verb === 'pull') && this.player.y > .1) { this.remark('まず、ゆかにおりよう。', 'refused'); return; }
+    if (target && definition.approach && distance(this.player, target) - Math.max(target.width, target.depth) / 2 > PHYSICS.approachLimit) { this.remark(TEXT.distant, 'refused'); return; }
+    if (this.seated && verb !== 'sit') this.standUp();
+    this.begin(verb, definition, target, true, verb === 'talk' && target?.kind === 'dog' ? 'talk-dog' : definition.clip ?? verb);
+    if (this.running && ['swim', 'fly', 'dance', 'sing', 'think', 'read', 'study', 'hide', 'lift', 'kick', 'hit'].includes(verb)) this.remark(this.remarks.choose(verb, target?.kind, this.area), 'fun');
+  }
+  private begin(verb: string, def: ActionDefinition, target: WorldObject | undefined, success: boolean, clip: string): void {
+    const a: RunningAction = { verb, target, area: this.area, duration: def.duration, elapsed: 0, path: [], pathTime: 0, phase: 'prepare', success, applied: false, start: { x: this.player.x, y: this.player.y, z: this.player.z }, clip };
+    this.running = a; this.player.action = verb; this.player.clip = clip;
+    this.lastResponseKind = 'fun';
+    if (target) this.face(target);
+    if (verb === 'get') {
+      a.success = !!target && target.height - this.player.y <= PHYSICS.handHeight && distance(this.player, target) <= PHYSICS.handReach;
+      if (!a.success) { a.clip = this.player.clip = 'get-failed'; this.remark(TEXT.high, 'refused'); }
+    }
+    if (verb === 'open' && !this.keyHeld) { a.success = false; this.remark(TEXT.locked, 'refused'); }
+    if (verb === 'climb') {
+      if (!target || target.height - this.player.y > PHYSICS.climbReach || target.height <= this.player.y + .05) { a.success = false; a.clip = this.player.clip = 'get-failed'; this.remark(TEXT.high, 'refused'); return; }
+      const edge = this.edgePoint(target, .27);
+      if (this.player.y > .1 && distance(this.player, edge) > PHYSICS.climbDistance) { a.success = false; this.remark(TEXT.distant, 'refused'); return; }
+      a.end = { x: target.x + (edge.x - target.x) * .2, z: target.z + (edge.z - target.z) * .2, y: target.height };
+    }
+    if (verb === 'jump') {
+      if (!this.player.grounded) { a.success = false; return; }
+      let direction = this.movementAge < .35 ? this.lastMovement : { x: 0, z: 0 };
+      const box = this.objects().find(o => o.id === 'box')!;
+      if (this.area === 'storage' && distance(this.player, box) < 1.5 && !Math.hypot(direction.x, direction.z)) {
+        const d = distance(this.player, box); direction = { x: (box.x - this.player.x) / d, z: (box.z - this.player.z) / d };
+      }
+      this.jumpVector = { x: direction.x * 1.9, z: direction.z * 1.9 }; this.velocityY = Math.sqrt(2 * PHYSICS.gravity * PHYSICS.jumpHeight); this.player.grounded = false;
+    }
+    if (verb === 'come' && target) { this.dog.following = true; this.dog.mode = 'follow'; this.trail = this.routeBetween(this.dog, this.player); }
+    if (verb === 'stay') { this.dog.following = false; this.dog.mode = 'stay'; this.trail = []; }
+    if (def.approach && target && a.success) {
+      const approachObject = verb === 'feed' ? this.objects().find(o => o.kind === 'food' && o.area === this.area)! : target;
+      const gap = ['love', 'touch', 'talk', 'play'].includes(verb) && target.kind === 'dog' ? .55 : verb === 'listen' ? 1 : .28;
+      let goal = this.edgePoint(approachObject, gap);
+      if (!clearAt(goal.x, goal.z, this.player.y, this.objects())) {
+        const choices = [
+          { x: approachObject.x, z: approachObject.z + approachObject.depth / 2 + gap },
+          { x: approachObject.x, z: approachObject.z - approachObject.depth / 2 - gap },
+          { x: approachObject.x + approachObject.width / 2 + gap, z: approachObject.z },
+          { x: approachObject.x - approachObject.width / 2 - gap, z: approachObject.z },
+        ].filter(p => clearAt(p.x, p.z, this.player.y, this.objects())).sort((u, v) => distance(u, this.player) - distance(v, this.player));
+        if (choices[0]) goal = choices[0];
+      }
+      if (verb === 'join') {
+        const group = this.npcs;
+        goal = { x: (group[0].x + group[1].x) / 2, z: (group[0].z + group[1].z) / 2 + 1.1 };
+      }
+      if (verb === 'push' || verb === 'pull') {
+        const faces = this.boxFaces(target).filter(p => clearAt(p.x, p.z, 0, this.objects())).sort((u, v) => distance(u, this.player) - distance(v, this.player));
+        if (!faces.length) { this.cancelAction(); this.remark(TEXT.path, 'refused'); return; }
+        goal = faces[0];
+      }
+      // Climbing from a top must never approach across an unsupported gap.
+      const needsPath = distance(this.player, goal) > .1 && !(verb === 'climb' && this.player.y > .1) && !(verb === 'sit' && this.seated);
+      if (needsPath) {
+        const path = approachPath(this.player, goal, this.player.y, this.objects(), this.area, areaAt);
+        if (!path) { this.cancelAction(); this.remark(TEXT.path, 'refused'); return; }
+        a.path = path; a.phase = 'approach'; this.player.clip = 'walk';
+      } else this.ready(a);
+    } else this.ready(a);
+  }
+  private ready(a: RunningAction): void {
+    a.start = { x: this.player.x, y: this.player.y, z: this.player.z }; a.phase = 'prepare'; this.player.clip = a.clip;
+    if (a.target) this.face(a.target);
+    if ((a.verb === 'push' || a.verb === 'pull') && a.target) this.prepareBox(a);
+    if (a.verb === 'sit' && a.target) a.end = { x: a.target.x, z: a.target.z + .13, y: 0 };
+    if (a.verb === 'feed' && a.target) {
+      const bowl = a.target;
+      const goal = { x: bowl.x, z: bowl.z + bowl.depth / 2 + .28 };
+      a.travelPath = approachPath(this.player, goal, 0, this.objects(), this.area, areaAt) ?? undefined;
+      if (!a.travelPath) { a.success = false; this.remark(TEXT.path, 'refused'); }
+    }
+    if (a.verb === 'join') a.npcStarts = this.npcs.map(n => ({ x: n.x, z: n.z }));
+    if (a.verb === 'play') {
+      const source = this.area === 'sitting' ? this.npcs[0] : this.player;
+      const facing = Math.atan2(this.dog.x - source.x, this.dog.z - source.z);
+      if (this.area === 'sitting') this.npcs[0].facing = facing;
+      const dx = Math.sin(facing), dz = Math.cos(facing);
+      a.ballSource = { x: source.x + dx * .35, y: 1, z: source.z + dz * .35 };
+      const candidates = [{ x: source.x + dx * 2.05, z: source.z + dz * 2.05 }, { x: source.x + 1.7, z: source.z }, { x: source.x - 1.7, z: source.z }];
+      a.ballGoal = candidates.find(p => areaAt(p.x, p.z) === this.area && clearAt(p.x, p.z, 0, this.objects(), 'dog', .16));
+    }
+  }
+  private boxFaces(box: WorldObject): Point[] {
+    const offset = box.width / 2 + .28;
+    return [{ x: box.x + offset, z: box.z }, { x: box.x - offset, z: box.z }, { x: box.x, z: box.z + offset }, { x: box.x, z: box.z - offset }];
+  }
+  private edgePoint(target: WorldObject, gap: number): Point {
+    const dx = this.player.x - target.x, dz = this.player.z - target.z;
+    if (Math.abs(dx / target.width) > Math.abs(dz / target.depth)) return { x: target.x + Math.sign(dx || 1) * (target.width / 2 + gap), z: target.z };
+    return { x: target.x, z: target.z + Math.sign(dz || 1) * (target.depth / 2 + gap) };
+  }
+  private prepareBox(a: RunningAction): void {
+    const dx = this.box.x - this.player.x, dz = this.box.z - this.player.z;
+    const dir = Math.abs(dx) > Math.abs(dz) ? { x: Math.sign(dx), z: 0 } : { x: 0, z: Math.sign(dz) };
+    if (a.verb === 'pull') { dir.x *= -1; dir.z *= -1; }
+    const others = this.objects().filter(o => !['box', 'key', 'dog'].includes(o.id));
+    let travel = 0;
+    for (let i = 1; i <= 60; i++) {
+      const n = i * PHYSICS.boxStep / 60;
+      const bx = this.box.x + dir.x * n, bz = this.box.z + dir.z * n;
+      const px = this.player.x + dir.x * n, pz = this.player.z + dir.z * n;
+      const bounds = bx >= 12.5 + .45 && bx <= 19.5 - .45 && bz >= -10 + .45 && bz <= -3 - .45;
+      const doorway = Math.abs(bx - 16) < 1.35 && bz > -4.65;
+      const boxBlocked = others.some(o => o.area === 'storage' && Math.abs(bx - o.x) < (.9 + o.width) / 2 - 1e-7 && Math.abs(bz - o.z) < (.9 + o.depth) / 2 - 1e-7);
+      if (!bounds || doorway || boxBlocked || !clearAt(px, pz, 0, others)) break;
+      travel = n;
+    }
+    a.boxStart = { ...this.box }; a.boxEnd = { x: this.box.x + dir.x * travel, z: this.box.z + dir.z * travel };
+    a.end = { x: this.player.x + dir.x * travel, z: this.player.z + dir.z * travel, y: 0 };
+    if (travel < .005) { a.success = false; a.clip = this.player.clip = 'strain'; this.remark(TEXT.blocked, 'refused'); }
+  }
+  private face(target: Point): void { this.player.facing = Math.atan2(target.x - this.player.x, target.z - this.player.z); }
+  private standUp(): void {
+    if (!this.seated) return;
+    this.seated = false;
+    const chair = this.objects().find(o => o.kind === 'chair' && distance(this.player, o) < .5);
+    if (chair) {
+      for (const p of [{ x: chair.x, z: chair.z + .65 }, { x: chair.x + .65, z: chair.z }, { x: chair.x - .65, z: chair.z }, { x: chair.x, z: chair.z - .65 }]) {
+        if (clearAt(p.x, p.z, 0, this.objects())) { this.player.x = p.x; this.player.z = p.z; break; }
+      }
+    }
+  }
+  private remark(text: string, kind: ResponseKind): void { this.lastRemark = text; this.lastResponseKind = kind; this.events.push({ type: 'remark', text }); }
+  private cancelAction(): void { this.running = null; this.player.action = null; this.player.clip = 'idle'; }
+  step(seconds: number): void {
+    if (!Number.isFinite(seconds) || seconds < 0) return;
+    this.accumulator += seconds;
+    while (this.accumulator + 1e-9 >= PHYSICS.tick) { this.tick(); this.accumulator -= PHYSICS.tick; }
+  }
+  private tick(): void {
+    const dt = PHYSICS.tick; this.time += dt; this.movementAge += dt;
+    const old = { x: this.player.x, z: this.player.z }, oldArea = this.area;
+    if (this.running) this.advanceAction(this.running);
+    if (!this.running || this.running.verb === 'jump') {
+      const airborne = !this.player.grounded;
+      const jumping = airborne && this.running?.verb === 'jump';
+      const vector = jumping ? this.jumpVector : this.movement;
+      const speed = jumping ? 1 : PHYSICS.speed;
+      this.translate(vector.x * speed * dt, vector.z * speed * dt);
+      if (!airborne && !this.running) this.player.clip = this.seated ? 'sit' : Math.hypot(vector.x, vector.z) > 0 ? 'walk' : 'idle';
+    }
+    if (!(this.running && ['climb', 'sit'].includes(this.running.verb) && this.running.success)) this.gravity();
+    if (this.dog.following && distance(old, this.player) > .001) {
+      const tail = this.trail[this.trail.length - 1];
+      if (!tail || distance(tail, this.player) > .09) this.trail.push({ x: this.player.x, z: this.player.z });
+    }
+    if (oldArea !== this.area) {
+      this.selected = null;
+      if (this.dog.area === this.area && this.area === 'sitting') this.events.push({ type: 'say', text: 'わあ、かわいい！', target: 'npc-a' });
+    }
+    this.advanceDog(dt);
+    for (const area of ['sitting', 'dog', 'storage'] as const) {
+      const near = Math.hypot(this.player.x - ROOMS[area].x, this.player.z + 3) < 1.8 || Math.hypot(this.dog.x - ROOMS[area].x, this.dog.z + 3) < 1.4;
+      this.doors[area] += Math.max(-dt * 3, Math.min(dt * 3, (near ? 1 : 0) - this.doors[area]));
+    }
+  }
+  private translate(dx: number, dz: number): void {
+    const objects = this.objects();
+    if (clearAt(this.player.x + dx, this.player.z, this.player.y, objects)) this.player.x += dx;
+    if (clearAt(this.player.x, this.player.z + dz, this.player.y, objects)) this.player.z += dz;
+    if (dx || dz) this.player.facing = Math.atan2(dx, dz);
+  }
+  private gravity(): void {
+    const ground = surfaceAt(this.player.x, this.player.z, this.objects(), this.player.y);
+    if (this.player.y <= ground + .001 && this.velocityY <= 0) { this.player.y = ground; this.player.grounded = true; this.velocityY = 0; return; }
+    this.player.grounded = false;
+    const previous = this.player.y; this.velocityY -= PHYSICS.gravity * PHYSICS.tick; this.player.y += this.velocityY * PHYSICS.tick;
+    const landing = surfaceAt(this.player.x, this.player.z, this.objects(), previous);
+    if (this.velocityY <= 0 && this.player.y <= landing) { this.player.y = landing; this.velocityY = 0; this.player.grounded = true; this.jumpVector = { x: 0, z: 0 }; }
+  }
+  private advanceAction(a: RunningAction): void {
+    const dt = PHYSICS.tick;
+    if (a.phase === 'approach') {
+      a.pathTime += dt;
+      if (a.pathTime > 3.8) { this.cancelAction(); this.remark(TEXT.path, 'refused'); return; }
+      const goal = a.path[0];
+      if (!goal) { this.ready(a); return; }
+      const d = distance(this.player, goal), n = Math.min(d, PHYSICS.speed * dt);
+      if (d > .001) { this.translate((goal.x - this.player.x) / d * n, (goal.z - this.player.z) / d * n); }
+      if (distance(this.player, goal) < .04) a.path.shift();
+      return;
+    }
+    a.elapsed = Math.min(a.duration, a.elapsed + dt);
+    const progress = a.elapsed / a.duration;
+    a.phase = progress < .22 ? 'prepare' : progress < .8 ? 'contact' : 'recover';
+    const contact = smooth(Math.max(0, Math.min(1, (progress - .2) / .6)));
+    if (a.ballSource && a.ballGoal && !a.ballCaught) {
+      const t = Math.max(0, Math.min(1, (progress - .25) / .33));
+      this.ball = { x: a.ballSource.x + (a.ballGoal.x - a.ballSource.x) * t, z: a.ballSource.z + (a.ballGoal.z - a.ballSource.z) * t, y: 1 + Math.sin(t * Math.PI) * 1.1 - t * .85 };
+      if (t === 1 && distance(this.dog, a.ballGoal) < .35) {
+        a.ballCaught = true;
+        if (a.dogReturn) this.dogActionPath = approachPath(this.dog, a.dogReturn, 0, this.objects(), this.dog.area, areaAt, 'dog') ?? [];
+      }
+    }
+    if (a.ballCaught) this.ball = { x: this.dog.x + Math.sin(this.dog.facing) * .35, y: .35, z: this.dog.z + Math.cos(this.dog.facing) * .35 };
+    if (a.travelPath?.length && progress > .15 && progress < .7) {
+      const goal = a.travelPath[0], d = distance(this.player, goal), n = Math.min(d, PHYSICS.speed * dt);
+      if (d > .001) this.translate((goal.x - this.player.x) / d * n, (goal.z - this.player.z) / d * n);
+      if (distance(this.player, goal) < .04) a.travelPath.shift();
+      this.player.clip = a.travelPath.length ? 'walk' : a.clip;
+      if (!a.travelPath.length && a.target) this.face(a.target);
+    }
+    if (a.npcStarts) this.npcs.forEach((npc, index) => {
+      const anchor = OBJECTS.find(o => o.id === npc.id)!;
+      npc.x = a.npcStarts![index].x + (anchor.x + (index ? .15 : -.15) - a.npcStarts![index].x) * contact;
+      npc.z = a.npcStarts![index].z + (anchor.z - .18 - a.npcStarts![index].z) * contact;
+    });
+    if (a.end && a.success) {
+      this.player.x = a.start.x + (a.end.x - a.start.x) * contact;
+      this.player.z = a.start.z + (a.end.z - a.start.z) * contact;
+      this.player.y = a.start.y + (a.end.y - a.start.y) * contact;
+      if (a.boxStart && a.boxEnd) { this.box.x = a.boxStart.x + (a.boxEnd.x - a.boxStart.x) * contact; this.box.z = a.boxStart.z + (a.boxEnd.z - a.boxStart.z) * contact; }
+    }
+    if (progress >= (a.verb === 'feed' ? .65 : .3) && !a.applied) { a.applied = true; this.react(a); }
+    if (progress + 1e-8 >= 1) {
+      if (a.success) this.discover(a);
+      if (a.verb === 'sit' && a.success) { this.seated = true; this.player.facing = 0; }
+      if (a.verb === 'climb' && a.success) { this.player.grounded = true; this.velocityY = 0; }
+      this.cancelAction();
+      this.dogActionPath = [];
+      this.npcs.forEach((npc, i) => { npc.clip = 'talk'; npc.facing = i ? -Math.PI / 2 : Math.PI / 2; });
+      if (!this.dog.following && this.dog.mode !== 'stay') { this.dog.mode = 'idle'; this.dog.clip = 'idle'; }
+    }
+  }
+  private react(a: RunningAction): void {
+    this.events.push({ type: 'sound', cue: a.verb, target: a.target?.id });
+    if (!a.success) return;
+    if (a.verb === 'get') this.keyHeld = true;
+    if (a.verb === 'open') { this.doorOpen = true; this.events.push({ type: 'say', text: '……くつしたのおうさま！', target: 'locked-door' }); }
+    if (a.target?.kind === 'dog' || a.verb === 'feed') {
+      const reactions: Record<string, string> = { touch: 'wag', love: 'lick', like: 'spin', play: 'fetch', talk: 'tilt', feed: 'eat', come: 'walk', stay: 'sit' };
+      this.dog.clip = reactions[a.verb] ?? 'wag'; this.dog.mode = a.verb === 'stay' ? 'stay' : a.verb === 'come' ? 'follow' : a.verb;
+      if (a.verb === 'feed' && a.target) {
+        const goal = { x: a.target.x - .6, z: a.target.z };
+        this.dogActionPath = approachPath(this.dog, goal, 0, this.objects(), this.dog.area, areaAt, 'dog') ?? [];
+      }
+      if (a.verb === 'play') {
+        // A short throw into clear space, followed by an actual bounded-speed fetch and return.
+        const goal = a.ballGoal;
+        if (goal) {
+          const path = approachPath(this.dog, goal, 0, this.objects(), this.dog.area, areaAt, 'dog');
+          a.dogReturn = { x: this.dog.x, z: this.dog.z };
+          this.dogActionPath = path ?? [];
+        }
+      }
+      this.events.push({ type: 'effect', effect: a.verb === 'love' || a.verb === 'like' ? 'heart' : a.verb === 'play' ? 'ball' : 'note', target: 'dog' });
+      if (a.verb === 'talk') this.events.push({ type: 'say', text: 'わん？', target: 'dog' });
+    }
+    if (a.target?.kind === 'person') {
+      const involved = a.verb === 'join' ? this.npcs : this.npcs.filter(n => n.id === a.target?.id);
+      if (a.verb !== 'listen') for (const n of involved) { n.clip = a.verb === 'join' ? 'join' : 'talk'; n.facing = Math.atan2(this.player.x - n.x, this.player.z - n.z); }
+      this.events.push({ type: 'say', text: a.verb === 'listen' ? 'それでね……' : a.verb === 'join' ? 'いっしょに、どうぞ！' : 'やあ！ いい日だね。', target: involved[0]?.id });
+    }
+    if (a.verb === 'play' && this.area === 'sitting') { this.npcs[0].clip = 'play'; this.events.push({ type: 'say', text: 'それっ！ もっておいで！', target: 'npc-a' }); }
+  }
+  private discover(a: RunningAction): void {
+    const normal = NORMAL[a.area].includes(a.verb);
+    const hidden = HIDDEN[a.area].includes(a.verb);
+    if (!normal && !hidden) { this.lastResponseKind = 'fun'; return; }
+    const list = normal ? this.discoveries[a.area] : this.hidden[a.area];
+    if (list.includes(a.verb)) { this.lastResponseKind = 'repeat'; return; }
+    list.push(a.verb); this.lastResponseKind = normal ? 'normal' : 'hidden';
+    this.events.push({ type: normal ? 'discovery' : 'hidden', verb: a.verb, area: a.area }, { type: 'sound', cue: normal ? 'discovery' : 'hidden' }, { type: 'effect', effect: normal ? 'sparkle' : 'gold' });
+    if (normal && list.length === NORMAL[a.area].length) this.events.push({ type: 'effect', effect: 'confetti' });
+  }
+  private routeBetween(from: Point, to: Point): Point[] {
+    const a = areaAt(from.x, from.z), b = areaAt(to.x, to.z);
+    if (a === b) return [this.dogRoutePoint(to)];
+    const points: Point[] = [];
+    if (a !== 'hallway') points.push({ x: ROOMS[a].x, z: -3.7 }, { x: ROOMS[a].x, z: -2.3 });
+    if (b !== 'hallway') points.push({ x: ROOMS[b].x, z: -2.3 }, { x: ROOMS[b].x, z: -3.7 });
+    points.push({ x: to.x, z: to.z });
+    return points;
+  }
+  private dogRoutePoint(to: Point): Point { return { x: to.x, z: to.z }; }
+  private advanceDog(dt: number): void {
+    const before = this.dog.area;
+    const previous = { x: this.dog.x, z: this.dog.z };
+    const engaged = !!this.running && this.running.phase !== 'approach' && (this.running.target?.kind === 'dog' || this.running.verb === 'feed');
+    if (this.dogActionPath.length) {
+      let budget = PHYSICS.dogSpeed * dt;
+      while (this.dogActionPath.length && budget > .0001) {
+        const goal = this.dogActionPath[0], d = distance(this.dog, goal), n = Math.min(d, budget);
+        if (d > .001) {
+          const dx = (goal.x - this.dog.x) / d, dz = (goal.z - this.dog.z) / d;
+          this.dog.x += dx * n; this.dog.z += dz * n; this.dog.facing = Math.atan2(dx, dz); budget -= n;
+        }
+        if (d <= n + .001) this.dogActionPath.shift();
+      }
+      this.dog.clip = this.dogActionPath.length ? 'fetch' : this.running?.verb === 'feed' ? 'eat' : 'wag';
+    } else if (this.dog.following && !engaged) {
+      let remaining = this.trail.reduce((sum, p, i) => sum + distance(i ? this.trail[i - 1] : this.dog, p), 0);
+      let budget = PHYSICS.dogSpeed * dt;
+      while (this.trail.length && remaining > PHYSICS.followDistance && budget > .00001) {
+        const goal = this.trail[0], d = distance(this.dog, goal), n = Math.min(d, budget, remaining - PHYSICS.followDistance);
+        if (d < .001) { this.trail.shift(); continue; }
+        const dx = (goal.x - this.dog.x) / d, dz = (goal.z - this.dog.z) / d;
+        const objects = this.objects().filter(o => o.kind !== 'person');
+        // Follow the actual corridor. On a blocked old waypoint, use the same local path finder as approaches.
+        if (clearAt(this.dog.x + dx * n, this.dog.z + dz * n, 0, objects, 'dog', .16)) {
+          this.dog.x += dx * n; this.dog.z += dz * n; this.dog.facing = Math.atan2(dx, dz);
+          budget -= n; remaining -= n;
+          if (d <= n + .001) this.trail.shift();
+        } else {
+          const path = approachPath(this.dog, goal, 0, objects, areaAt(this.dog.x, this.dog.z), areaAt, 'dog');
+          if (path?.length) this.trail.unshift(...path.slice(0, -1));
+          break;
+        }
+      }
+      this.dog.clip = remaining > PHYSICS.followDistance + .05 ? 'walk' : 'wag'; this.dog.mode = 'follow';
+    } else if (this.dog.mode === 'idle' && !this.running?.target?.capabilities.includes('pettable')) {
+      // Small, deterministic, bounded idle movement; stay is deliberately motionless.
+      const cycle = this.time % 12;
+      this.dog.clip = cycle < 3 ? 'sit' : cycle < 6 ? 'wag' : 'idle';
+      if (cycle > 8) {
+        const dx = Math.sin(this.time * .7) * .22 * dt, dz = Math.cos(this.time * .7) * .22 * dt;
+        if (areaAt(this.dog.x + dx, this.dog.z + dz) === this.dog.area && clearAt(this.dog.x + dx, this.dog.z + dz, 0, this.objects(), 'dog', .16)) { this.dog.x += dx; this.dog.z += dz; this.dog.facing = Math.atan2(dx, dz); }
+      }
+    }
+    const spare = Math.max(0, PHYSICS.dogSpeed * dt - distance(previous, this.dog));
+    if (!engaged && distance(this.player, this.dog) < .58 && spare > .001) {
+      const dx = Math.cos(this.player.facing), dz = -Math.sin(this.player.facing);
+      for (const side of [1, -1]) {
+        const x = this.dog.x + dx * side * spare, z = this.dog.z + dz * side * spare;
+        if (clearAt(x, z, 0, this.objects(), 'dog', .16)) { this.dog.x = x; this.dog.z = z; this.dog.clip = 'walk'; break; }
+      }
+    }
+    this.dog.area = areaAt(this.dog.x, this.dog.z);
+    if (before !== 'sitting' && this.dog.area === 'sitting') { this.events.push({ type: 'say', text: 'わあ、いぬがきた！', target: 'npc-a' }); this.npcs.forEach(n => { n.clip = 'join'; }); }
+  }
+}

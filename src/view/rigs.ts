@@ -1,0 +1,183 @@
+import * as THREE from 'three';
+
+const cube = new THREE.BoxGeometry(1, 1, 1);
+const sphere = new THREE.SphereGeometry(1, 8, 6);
+const up = new THREE.Vector3(0, 1, 0);
+const direction = new THREE.Vector3();
+const middle = new THREE.Vector3();
+const quaternion = new THREE.Quaternion();
+export const palette = {
+  skin: new THREE.MeshLambertMaterial({ color: 0xffd0a0 }),
+  hair: new THREE.MeshLambertMaterial({ color: 0x343349 }),
+  eyes: new THREE.MeshLambertMaterial({ color: 0x222235 }),
+  trousers: new THREE.MeshLambertMaterial({ color: 0x334963 }),
+  shoes: new THREE.MeshLambertMaterial({ color: 0xf9f4df }),
+  dog: new THREE.MeshLambertMaterial({ color: 0xd68a45 }),
+  cream: new THREE.MeshLambertMaterial({ color: 0xffe6ac }),
+};
+
+function part(parent: THREE.Object3D, material: THREE.Material, size: number[], position: number[], round = false) {
+  const mesh = new THREE.Mesh(round ? sphere : cube, material);
+  mesh.scale.set(size[0], size[1], size[2]);
+  mesh.position.set(position[0], position[1], position[2]);
+  parent.add(mesh);
+  return mesh;
+}
+
+function segment(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, width: number) {
+  direction.subVectors(b, a);
+  mesh.position.copy(middle.addVectors(a, b).multiplyScalar(0.5));
+  mesh.scale.set(width, direction.length(), width);
+  mesh.quaternion.copy(quaternion.setFromUnitVectors(up, direction.normalize()));
+}
+
+/** One rig for player and guests. Feet are at the root; forward is local +Z. */
+export class HumanRig {
+  readonly root = new THREE.Group();
+  readonly body = new THREE.Group();
+  private arms: THREE.Mesh[][] = [];
+  private legs: THREE.Mesh[][] = [];
+  private shoulders = [new THREE.Vector3(-0.25, 0.4, 0), new THREE.Vector3(0.25, 0.4, 0)];
+  private elbow = new THREE.Vector3();
+  private hand = new THREE.Vector3();
+  private hip = new THREE.Vector3();
+  private knee = new THREE.Vector3();
+  private foot = new THREE.Vector3();
+
+  constructor(color: number) {
+    const shirt = new THREE.MeshLambertMaterial({ color });
+    this.root.add(this.body);
+    part(this.body, shirt, [0.4, 0.43, 0.25], [0, 0.25, 0]);
+    part(this.body, palette.skin, [0.29, 0.31, 0.28], [0, 0.61, 0]);
+    part(this.body, palette.hair, [0.32, 0.12, 0.30], [0, 0.79, -0.01]);
+    // Two eyes share one inexpensive geometry / draw call.
+    const eyes = new THREE.InstancedMesh(cube, palette.eyes, 2);
+    const matrix = new THREE.Matrix4();
+    for (let i = 0; i < 2; i++) {
+      matrix.makeScale(0.045, 0.045, 0.02).setPosition(i === 0 ? -0.07 : 0.07, 0.65, 0.147);
+      eyes.setMatrixAt(i, matrix);
+    }
+    this.body.add(eyes);
+    for (let i = 0; i < 2; i++) {
+      this.arms.push([part(this.body, shirt, [1, 1, 1], [0, 0, 0]), part(this.body, palette.skin, [1, 1, 1], [0, 0, 0])]);
+      this.legs.push([part(this.root, palette.trousers, [1, 1, 1], [0, 0, 0]), part(this.root, palette.trousers, [1, 1, 1], [0, 0, 0]), part(this.root, palette.shoes, [0.14, 0.1, 0.24], [0, 0, 0])]);
+    }
+  }
+
+  private arm(index: number, x: number, y: number, z: number, straight = false) {
+    const shoulder = this.shoulders[index];
+    this.hand.set(x, y, z);
+    this.elbow.addVectors(shoulder, this.hand).multiplyScalar(0.5);
+    // A visible elbow bend, rather than a single straight cylinder.
+    const distance = shoulder.distanceTo(this.hand);
+    if (!straight) {
+      this.elbow.x += (index === 0 ? -1 : 1) * Math.max(0, 0.2 - distance * 0.25);
+      this.elbow.z -= Math.max(0, 0.12 - distance * 0.16);
+    }
+    segment(this.arms[index][0], shoulder, this.elbow, 0.105);
+    segment(this.arms[index][1], this.elbow, this.hand, 0.085);
+  }
+
+  worldHands(left: THREE.Vector3, right: THREE.Vector3, straight = false) {
+    this.root.updateMatrixWorld(true);
+    this.hand.copy(left);
+    this.body.worldToLocal(this.hand);
+    this.arm(0, this.hand.x, this.hand.y, this.hand.z, straight);
+    this.hand.copy(right);
+    this.body.worldToLocal(this.hand);
+    this.arm(1, this.hand.x, this.hand.y, this.hand.z, straight);
+  }
+
+  pose(clip: string, time: number, progress: number) {
+    const wave = Math.sin(time * 9);
+    const gait = Math.sin(time * 11);
+    let pelvis = 0.76, lean = 0, twist = 0;
+    let left = [-0.29, -0.07, 0], right = [0.29, -0.07, 0];
+    let stride = 0, crouch = false, sitting = false;
+    if (/walk|run|jog|approach|fetch/.test(clip)) {
+      stride = gait * (clip === 'run' ? 0.32 : 0.2);
+      left[2] = -stride; right[2] = stride;
+      pelvis += Math.abs(gait) * 0.025;
+      lean = clip === 'run' ? 0.2 : 0.04;
+    }
+    switch (clip) {
+      case 'talk': left = [-0.48, 0.35 + wave * 0.1, 0.28]; right = [0.25, 0.12, 0.32]; break;
+      case 'join': left = [-0.56, 0.63 + wave * 0.1, 0.12]; right = [0.55, 0.48 - wave * 0.1, 0.17]; twist = wave * 0.15; break;
+      case 'listen': right = [0.2, 0.64, 0.13]; left = [-0.26, 0, 0]; lean = 0.15; twist = Math.sin(time * 4) * 0.05; break;
+      case 'sit': sitting = true; pelvis = 0.48; left = [-0.24, 0.12, 0.24]; right = [0.24, 0.12, 0.24]; break;
+      case 'touch': crouch = true; pelvis = 0.39; lean = 0.36; right = [0.18, 0.08, 0.56 + wave * 0.05]; left = [-0.3, 0.12, 0.18]; break;
+      case 'love': crouch = true; pelvis = 0.38; lean = 0.32; left = [-0.34, 0.12, 0.54]; right = [0.34, 0.12, 0.54]; break;
+      case 'like': left = [-0.07, 0.38, 0.36]; right = [0.07, 0.38, 0.36]; twist = Math.sin(time * 5) * 0.07; break;
+      case 'talk-dog': case 'talkDog': pelvis = 0.60; lean = 0.5; right = [0.36, 0.22, 0.42]; left = [-0.32, 0.1, 0.25]; break;
+      case 'come': right = [0.38, 0.46, 0.16 + wave * 0.20]; left = [-0.32, 0.04, 0]; break;
+      case 'stay': right = [0.29, 0.43, 0.48]; break;
+      case 'feed': left = [-0.2, 0.3, 0.35]; right = [0.12, 0.18 + wave * 0.08, 0.46]; lean = 0.3; break;
+      case 'play': right = [0.25, 0.6, Math.sin(progress * Math.PI * 2) * 0.5]; left = [-0.38, 0.16, 0.1]; twist = Math.sin(progress * Math.PI * 2) * 0.4; break;
+      case 'push': case 'strain': lean = 0.38; left = [-0.22, 0.2, 0.54]; right = [0.22, 0.2, 0.54]; stride = gait * 0.09; break;
+      case 'pull': lean = -0.32; left = [-0.22, 0.05, 0.43]; right = [0.22, 0.05, 0.43]; stride = -gait * 0.12; break;
+      case 'climb': pelvis = 0.66; left = [-0.28, 0.67, 0.32]; right = [0.28, 0.54, 0.32]; stride = gait * 0.26; lean = 0.2; break;
+      case 'jump': left = [-0.38, 0.64, 0]; right = [0.38, 0.64, 0]; break;
+      case 'get': case 'get-failed': case 'stretch': left = [-0.3, 0.22, 0.22]; right = [0.23, 1.0, 0.28]; lean = -0.11; break;
+      case 'dance': left = [-0.57, 0.64 + wave * 0.15, 0.03]; right = [0.57, 0.35 - wave * 0.15, 0.03]; twist = wave * 0.38; stride = gait * 0.19; pelvis += Math.abs(wave) * 0.12; break;
+      case 'sing': right = [0.08, 0.58, 0.30]; left = [-0.56, 0.37, 0.05]; twist = wave * 0.1; break;
+      case 'fly': left = [-0.70, 0.34 + wave * 0.28, 0]; right = [0.70, 0.34 + wave * 0.28, 0]; pelvis += Math.abs(Math.sin(time * 6)) * 0.13; break;
+      case 'think': right = [0.12, 0.5, 0.26]; left = [-0.05, 0.16, 0.23]; twist = -0.15; break;
+      case 'look': right = [0.15, 0.73, 0.2]; twist = Math.sin(time * 3) * 0.5; break;
+      case 'lift': pelvis = 0.57; lean = 0.28; left = [-0.32, -0.12, 0.36]; right = [0.32, -0.12, 0.36]; break;
+      case 'kick': case 'hit': stride = Math.max(0, Math.sin(progress * Math.PI)) * 0.53; left = [-0.43, 0.25, 0.1]; right = [0.43, 0.25, 0.1]; lean = -0.2; break;
+      case 'swim': left = [-0.5, 0.38, wave * 0.4]; right = [0.5, 0.38, -wave * 0.4]; lean = 0.5; break;
+      case 'hide': crouch = true; pelvis = 0.35; left = [-0.15, 0.66, 0.21]; right = [0.15, 0.66, 0.21]; break;
+      case 'crawl': pelvis = 0.24; lean = 1.0; left = [-0.3, -0.15, 0.4]; right = [0.3, -0.15, 0.4]; stride = gait * 0.16; break;
+      case 'read': case 'study': left = [-0.13, 0.29, 0.39]; right = [0.13, 0.29, 0.39]; lean = 0.12; break;
+      case 'open': right = [0.28, 0.18, 0.45]; twist = progress * 0.5; break;
+      case 'turn': twist = progress * Math.PI * 2; break;
+    }
+    this.body.position.y = pelvis;
+    this.body.position.z = sitting ? -0.26 : 0;
+    this.body.rotation.set(lean, twist, 0);
+    this.arm(0, left[0], left[1], left[2]);
+    this.arm(1, right[0], right[1], right[2]);
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1;
+      this.hip.set(side * 0.11, pelvis, sitting ? -0.26 : 0);
+      this.foot.set(side * 0.13, 0.08, (i === 0 ? stride : -stride) + (sitting ? 0.2 : 0));
+      this.knee.addVectors(this.hip, this.foot).multiplyScalar(0.5);
+      this.knee.z += sitting ? 0.33 : crouch ? 0.27 : 0.04;
+      segment(this.legs[i][0], this.hip, this.knee, 0.13);
+      segment(this.legs[i][1], this.knee, this.foot, 0.11);
+      this.legs[i][2].position.copy(this.foot);
+      this.legs[i][2].position.z += 0.05;
+    }
+  }
+}
+
+export class DogRig {
+  readonly root = new THREE.Group();
+  private body = new THREE.Group();
+  private head = new THREE.Group();
+  private tail: THREE.Mesh;
+  private legs: THREE.Mesh[] = [];
+  constructor() {
+    this.root.add(this.body);
+    part(this.body, palette.dog, [0.36, 0.28, 0.61], [0, 0.34, 0]);
+    this.body.add(this.head);
+    this.head.position.set(0, 0.48, 0.32);
+    part(this.head, palette.dog, [0.32, 0.29, 0.29], [0, 0, 0]);
+    part(this.head, palette.cream, [0.21, 0.13, 0.20], [0, -0.06, 0.20]);
+    part(this.head, palette.eyes, [0.1, 0.07, 0.05], [0, -0.02, 0.31]);
+    for (const side of [-1, 1]) {
+      part(this.head, palette.hair, [0.09, 0.25, 0.16], [side * 0.16, 0.02, 0]);
+      part(this.head, palette.eyes, [0.04, 0.04, 0.025], [side * 0.085, 0.04, 0.15]);
+      for (const z of [-0.20, 0.20]) this.legs.push(part(this.body, palette.dog, [0.09, 0.25, 0.1], [side * 0.12, 0.14, z]));
+    }
+    this.tail = part(this.body, palette.cream, [0.08, 0.1, 0.33], [0, 0.48, -0.42]);
+    this.tail.rotation.x = -0.7;
+  }
+  pose(clip: string, time: number) {
+    this.body.rotation.set(0, clip === 'spin' ? time * 5 : 0, 0);
+    this.body.position.y = clip === 'sit' ? -0.06 : 0;
+    this.head.rotation.set(clip === 'eat' ? 0.8 : 0, 0, /talk|tilt|bark/.test(clip) ? Math.sin(time * 3) * 0.4 : 0);
+    this.tail.rotation.y = Math.sin(time * (/wag|happy|fetch|follow|walk/.test(clip) ? 15 : 5)) * 0.65;
+    for (let i = 0; i < this.legs.length; i++) this.legs[i].rotation.x = /walk|follow|fetch|run/.test(clip) ? Math.sin(time * 13 + i * Math.PI) * 0.48 : 0;
+  }
+}

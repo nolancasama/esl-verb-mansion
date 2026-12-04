@@ -1,0 +1,28 @@
+/** Shared action definitions. Rooms contribute capabilities and discovery data, never action handlers. */
+export interface ActionDefinition { capability?: string; duration: number; clip?: string; approach?: boolean }
+export const ACTIONS: Readonly<Record<string, ActionDefinition>> = {
+  talk: { capability: 'talkable', duration: 1.8, approach: true },
+  join: { capability: 'group', duration: 2, approach: true },
+  listen: { capability: 'listenable', duration: 1.8, approach: true },
+  sit: { capability: 'sittable', duration: 1.6, approach: true },
+  touch: { capability: 'pettable', duration: 1.8, approach: true },
+  love: { capability: 'lovable', duration: 2, approach: true },
+  like: { capability: 'likeable', duration: 1.8, approach: true },
+  feed: { capability: 'feedable', duration: 2.7, approach: true },
+  play: { capability: 'playmate', duration: 2.8, approach: true },
+  come: { capability: 'follower', duration: 1.3 },
+  stay: { capability: 'follower', duration: 1.1 },
+  push: { capability: 'movable', duration: 1.8, approach: true },
+  pull: { capability: 'movable', duration: 1.8, approach: true },
+  climb: { capability: 'climbable', duration: 1.8, approach: true },
+  get: { capability: 'collectible', duration: 1.6 },
+  open: { capability: 'openable', duration: 1.7, approach: true },
+  jump: { duration: 1.2 },
+  lift: { capability: 'liftable', duration: 1.7, clip: 'lift', approach: true },
+  kick: { duration: 1.3 }, hit: { duration: 1.3 },
+  dance: { duration: 2 }, sing: { duration: 2 }, fly: { duration: 1.8 },
+  run: { duration: 1.6 }, walk: { duration: 1.6 }, jog: { duration: 1.6 },
+  look: { duration: 1.3 }, think: { duration: 1.8 }, wait: { duration: 1.3 },
+  stand: { duration: 1 }, turn: { duration: 1.2 }, swim: { duration: 2 },
+  hide: { duration: 1.7 }, crawl: { duration: 1.8 }, read: { duration: 1.8 }, study: { duration: 1.8 },
+};
