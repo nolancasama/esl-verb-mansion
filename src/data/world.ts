@@ -1,22 +1,51 @@
-export type Area = 'hallway' | 'sitting' | 'dog' | 'storage';
+export type Area = 'hallway' | 'sitting' | 'dog' | 'storage' | 'study' | 'kitchen' | 'aquarium' | 'greenhouse' | 'music';
 export interface WorldObject {
   id: string; kind: string; area: Area; x: number; z: number;
   width: number; depth: number; height: number; capabilities: readonly string[];
+  /** Other noun ids that name this object ("fish" names the aquarium). */
+  names?: readonly string[];
+  /** Small things on furniture, and people or animals on the move, never block walking. */
+  solid?: boolean;
+  /** Direction a seat faces (radians, 0 = toward the camera). */
+  facing?: number;
 }
 export const PHYSICS = {
   tick: 1 / 60, speed: 2.5, radius: .22, gravity: 9.8,
-  jumpHeight: .95, dogSpeed: 3.6, followDistance: 1.2,
+  jumpHeight: .95, dogSpeed: 3.6, followDistance: 1.2, guestSpeed: 2.2, guestDistance: 1.8,
   boxSize: .9, boxStep: .6, platformHeight: 1.8,
   climbReach: 1.1, climbDistance: .6, handHeight: 1.6, handReach: .8,
   approachLimit: 4,
 } as const;
-export const ROOMS: Record<Area, { name: string; x: number; z: number; width: number; depth: number; color: number }> = {
-  hallway: { name: 'ろうか', x: 8, z: -1.5, width: 23, depth: 3, color: 0xeee2be },
-  sitting: { name: 'おしゃべりのへや', x: 0, z: -6.5, width: 7, depth: 7, color: 0xdce9d1 },
-  dog: { name: 'いぬのへや', x: 8, z: -6.5, width: 7, depth: 7, color: 0xe8d7be },
-  storage: { name: 'ものおき', x: 16, z: -6.5, width: 7, depth: 7, color: 0xd7e2ec },
+
+/** The hallway runs along X. Rooms sit north (z < -3) or south (z > 0) of it, each joined by one doorway at its centre x. */
+export const HALL = { minX: -11.5, maxX: 19.5, minZ: -3, maxZ: 0 } as const;
+const ROOM_SIZE = 7;
+const DOOR_HALF = .85;
+export interface RoomDef { name: string; x: number; z: number; width: number; depth: number; color: number; side?: 'north' | 'south' }
+const room = (name: string, x: number, side: 'north' | 'south', color: number): RoomDef =>
+  ({ name, x, z: side === 'north' ? HALL.minZ - ROOM_SIZE / 2 : HALL.maxZ + ROOM_SIZE / 2, width: ROOM_SIZE, depth: ROOM_SIZE, color, side });
+export const ROOMS: Record<Area, RoomDef> = {
+  hallway: { name: 'ろうか', x: (HALL.minX + HALL.maxX) / 2, z: (HALL.minZ + HALL.maxZ) / 2, width: HALL.maxX - HALL.minX, depth: HALL.maxZ - HALL.minZ, color: 0xeee2be },
+  study: room('<ruby>勉強<rt>べんきょう</rt></ruby>の<ruby>部屋<rt>へや</rt></ruby>', -8, 'north', 0xe6dccb),
+  sitting: room('おしゃべりのへや', 0, 'north', 0xdce9d1),
+  dog: room('いぬのへや', 8, 'north', 0xe8d7be),
+  storage: room('ものおき', 16, 'north', 0xd7e2ec),
+  greenhouse: room('<ruby>温室<rt>おんしつ</rt></ruby>', -8, 'south', 0xc9b48f),
+  kitchen: room('キッチン', 0, 'south', 0xf1e6d3),
+  aquarium: room('<ruby>水<rt>すい</rt></ruby>そうの<ruby>部屋<rt>へや</rt></ruby>', 8, 'south', 0xd3e4ee),
+  music: room('<ruby>音楽<rt>おんがく</rt></ruby>の<ruby>部屋<rt>へや</rt></ruby>', 16, 'south', 0xeadcf0),
 };
-const object = (id: string, kind: string, area: Area, x: number, z: number, width: number, depth: number, height: number, capabilities: string[]): WorldObject => ({ id, kind, area, x, z, width, depth, height, capabilities });
+export const AREAS = Object.keys(ROOMS) as Area[];
+export const SIDE_ROOMS = AREAS.filter(area => area !== 'hallway');
+/** z of the wall line a room's door sits in. */
+export const doorZ = (area: Area): number => ROOMS[area].side === 'south' ? HALL.maxZ : HALL.minZ;
+/** Just inside the room and just outside in the hallway, in front of its door. */
+export function doorPoints(area: Area): { inside: { x: number; z: number }; outside: { x: number; z: number } } {
+  const inward = ROOMS[area].side === 'south' ? 1 : -1, z = doorZ(area), x = ROOMS[area].x;
+  return { inside: { x, z: z + inward * .7 }, outside: { x, z: z - inward * .7 } };
+}
+
+const object = (id: string, kind: string, area: Area, x: number, z: number, width: number, depth: number, height: number, capabilities: string[], extra: Partial<WorldObject> = {}): WorldObject => ({ id, kind, area, x, z, width, depth, height, capabilities, ...extra });
 export const OBJECTS: readonly WorldObject[] = [
   object('npc-a', 'person', 'sitting', -.8, -7, .42, .42, 1.5, ['talkable', 'group', 'listenable']),
   object('npc-b', 'person', 'sitting', .8, -7.4, .42, .42, 1.5, ['talkable', 'group', 'listenable']),
@@ -34,27 +63,81 @@ export const OBJECTS: readonly WorldObject[] = [
   object('platform', 'platform', 'storage', 17.2, -7.8, 1.8, 1.8, 1.8, ['climbable']),
   object('key', 'key', 'storage', 17, -7.35, .15, .3, 1.95, ['collectible']),
   object('locked-door', 'door', 'hallway', 18.5, -2.85, .8, .2, 1.5, ['openable']),
+  // Study: a desk with a chair, a notebook, colored pencils, a workbook, and a bookshelf.
+  object('desk', 'desk', 'study', -8.9, -9.45, 1.9, .7, .76, []),
+  object('chair-study', 'chair', 'study', -8.9, -8.75, .55, .55, .48, ['sittable'], { facing: Math.PI }),
+  object('notebook', 'notebook', 'study', -9.05, -9.3, .34, .26, .79, [], { solid: false }),
+  object('pencil', 'pencil', 'study', -8.2, -9.5, .16, .16, .95, [], { solid: false, names: ['picture'] }),
+  object('textbook', 'textbook', 'study', -9.6, -9.45, .36, .28, .84, [], { solid: false }),
+  object('drawing', 'picture', 'study', -8.62, -9.28, .3, .22, .79, [], { solid: false }),
+  object('bookshelf', 'bookshelf', 'study', -6.3, -9.72, 1.8, .5, 1.7, [], { names: ['book'] }),
+  object('study-rug', 'rug', 'study', -8.2, -6.6, 2.4, 1.6, .02, []),
+  object('armchair', 'chair', 'study', -10.7, -6.4, .7, .7, .48, ['sittable'], { facing: Math.PI / 2 }),
+  // Aquarium: a tank against the east wall, a viewing bench, and a cabinet with fish food, a net and a sponge.
+  object('aquarium', 'aquarium', 'aquarium', 10.95, 3.2, .9, 2.6, 1.45, [], { names: ['fish', 'water', 'fishfood', 'net', 'sponge'] }),
+  object('bench', 'bench', 'aquarium', 8.6, 3.2, .5, 1.3, .42, ['sittable'], { facing: Math.PI / 2 }),
+  object('cabinet', 'cabinet', 'aquarium', 10.95, 5.1, .7, .7, .7, []),
+  object('fishfood', 'fishfood', 'aquarium', 10.85, 5.0, .14, .14, .86, [], { solid: false }),
+  object('net', 'net', 'aquarium', 11.15, 5.25, .3, .2, .78, [], { solid: false }),
+  object('sponge', 'sponge', 'aquarium', 10.75, 5.3, .18, .12, .76, [], { solid: false }),
+  // Greenhouse: a tomato plant, a carrot bed, a potting table with three empty pots, a watering can and a basket.
+  object('tomato', 'tomato', 'greenhouse', -10.6, 1.9, .9, .9, 1.3, [], { names: ['plant', 'vegetable'] }),
+  object('carrot', 'carrot', 'greenhouse', -10.6, 4.5, 1, 1.3, .35, [], { names: ['plant', 'vegetable'] }),
+  object('pots', 'pot', 'greenhouse', -5.4, 3, .8, 2.2, .95, [], { names: ['seed', 'plant', 'table'] }),
+  object('can', 'can', 'greenhouse', -9.1, 6.1, .35, .25, .35, []),
+  object('scissors', 'scissors', 'greenhouse', -5.4, 4.45, .2, .15, .8, [], { solid: false }),
+  object('basket', 'basket', 'greenhouse', -9.2, 3.2, .5, .4, .35, [], { names: ['vegetable'] }),
+  // Music room: a radio, a piano with a stool, a guitar on a stand, a drum, and open floor for dancing.
+  object('radio', 'radio', 'music', 13.1, 1.0, .7, .45, .95, [], { names: ['music'] }),
+  object('piano', 'piano', 'music', 18.75, 1.7, .7, 1.8, 1.05, []),
+  object('stool', 'stool', 'music', 17.95, 1.7, .4, .4, .45, ['sittable'], { facing: Math.PI / 2 }),
+  object('guitar', 'guitar', 'music', 13.0, 4.3, .4, .4, 1.0, []),
+  object('drum', 'drum', 'music', 18.7, 4.8, .8, .8, .7, []),
+  // Kitchen: a counter along the west wall, a dining table with a plate, a cup and two chairs.
+  object('fridge', 'fridge', 'kitchen', -3.05, .5, .8, .8, 1.8, []),
+  object('sink', 'sink', 'kitchen', -3.05, 1.55, .85, 1.2, .9, [], { names: ['water'] }),
+  object('board', 'board', 'kitchen', -3.05, 2.8, .85, 1.2, .92, [], { names: ['vegetable', 'tomato', 'carrot'] }),
+  object('mixing-bowl', 'mixing-bowl', 'kitchen', -3.05, 4.0, .85, 1.1, 1.0, [], { names: ['bowl'] }),
+  object('stove', 'stove', 'kitchen', -3.05, 5.25, .85, 1.3, .9, []),
+  object('kitchen-table', 'table', 'kitchen', 1.3, 3.6, 1.6, 1, .75, []),
+  object('plate', 'plate', 'kitchen', 1.75, 3.6, .3, .3, .8, [], { solid: false, names: ['meal', 'food'] }),
+  object('cup', 'cup', 'kitchen', 1.9, 3.25, .14, .14, .88, [], { solid: false, names: ['water'] }),
+  object('bread', 'bread', 'kitchen', .85, 3.6, .4, .3, .85, [], { solid: false }),
+  object('chair-kitchen', 'chair', 'kitchen', 2.45, 3.6, .55, .55, .48, ['sittable'], { facing: -Math.PI / 2 }),
+  object('chair-kitchen-2', 'chair', 'kitchen', .15, 3.6, .55, .55, .48, ['sittable'], { facing: Math.PI / 2 }),
 ];
 export const NORMAL: Record<Area, readonly string[]> = {
   hallway: [], sitting: ['talk', 'join', 'sit', 'listen'],
   dog: ['touch', 'love', 'like', 'feed', 'play', 'talk'], storage: ['push', 'pull', 'climb', 'jump'],
+  study: ['write', 'draw', 'study', 'read'],
+  aquarium: ['look', 'watch', 'feed', 'clean'],
+  greenhouse: ['water', 'grow', 'cut', 'pick'],
+  music: ['turn on', 'listen', 'sing', 'dance', 'play'],
+  kitchen: ['cook', 'eat', 'drink', 'wash', 'cut', 'mix'],
 };
 export const HIDDEN: Record<Area, readonly string[]> = {
   hallway: ['open'], sitting: ['play'], dog: ['come'], storage: ['get'],
+  study: ['show'], aquarium: ['catch'], greenhouse: ['carry'], music: ['invite'], kitchen: ['serve'],
 };
+/** Rooms are found by side and nearest centre x; the band between the two wall lines is the hallway. */
 export function areaAt(x: number, z: number): Area {
-  if (z >= -3) return 'hallway';
-  if (x < 3.5) return 'sitting';
-  if (x < 11.5) return 'dog';
-  return 'storage';
+  if (z >= HALL.minZ && z <= HALL.maxZ) return 'hallway';
+  const side = z < HALL.minZ ? 'north' : 'south';
+  let best: Area = 'hallway', gap = Infinity;
+  for (const area of SIDE_ROOMS) if (ROOMS[area].side === side && Math.abs(x - ROOMS[area].x) < gap) { gap = Math.abs(x - ROOMS[area].x); best = area; }
+  return best;
 }
 /** Door openings are the only overlap between each room and the hallway. */
 export function insideFloor(x: number, z: number, radius = 0): boolean {
-  if (x < -3.5 + radius || x > 19.5 - radius || z > -radius) return false;
-  if (z >= -3 + radius) return true;
-  for (const center of [0, 8, 16]) {
-    if (Math.abs(x - center) <= 3.5 - radius && z >= -10 + radius && z <= -3 - radius) return true;
-    if (Math.abs(x - center) <= .85 - radius && z >= -3 - radius && z <= -3 + radius) return true;
+  if (x >= HALL.minX + radius && x <= HALL.maxX - radius && z >= HALL.minZ + radius && z <= HALL.maxZ - radius) return true;
+  for (const area of SIDE_ROOMS) {
+    const r = ROOMS[area], wall = doorZ(area);
+    const minZ = r.z - r.depth / 2, maxZ = r.z + r.depth / 2;
+    if (Math.abs(x - r.x) <= r.width / 2 - radius && z >= minZ + radius && z <= maxZ - radius) return true;
+    if (Math.abs(x - r.x) <= DOOR_HALF - radius && z >= wall - radius - .01 && z <= wall + radius + .01) return true;
   }
   return false;
 }
+/** English shown on noun labels, where the kind id is not the plain word. */
+const LABELS: Record<string, string> = { 'mixing-bowl': 'bowl', fishfood: 'fish food', can: 'watering can', board: 'cutting board', pencil: 'colored pencils' };
+export const nounLabel = (kind: string): string => LABELS[kind] ?? kind;

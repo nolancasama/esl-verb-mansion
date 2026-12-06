@@ -1,16 +1,18 @@
 import { parseCommand } from '../language/parser';
 import { NOUNS } from '../language/vocab';
-import { areaAt, HIDDEN, NORMAL, OBJECTS, PHYSICS, ROOMS, type Area, type WorldObject } from '../data/world';
+import { AREAS, areaAt, doorPoints, doorZ, HIDDEN, NORMAL, nounLabel, OBJECTS, PHYSICS, ROOMS, SIDE_ROOMS, type Area, type WorldObject } from '../data/world';
 import { Remarks, TEXT } from '../data/remarks';
 import { ACTIONS, ALIASES, MIMES, type ActionDefinition } from './actions';
 import { approachPath, clearAt, distance, surfaceAt, type Point } from './collision';
 import { targetFor } from './targets';
+import { DEEDS, initialRooms, present, type Deed, type DeedWorld, type RoomState } from './deeds';
+export type { RoomState } from './deeds';
 
 export type ResponseKind = 'normal' | 'hidden' | 'fun' | 'refused' | 'unknown' | 'clarify' | 'repeat';
 export interface SimEvent { type: 'discovery' | 'hidden' | 'remark' | 'say' | 'sound' | 'effect'; text?: string; verb?: string; area?: Area; cue?: string; effect?: string; target?: string }
 export interface Player { x: number; y: number; z: number; facing: number; action: string | null; clip: string; grounded: boolean }
 export interface Dog { area: Area; x: number; z: number; facing: number; mode: string; following: boolean; clip: string }
-export interface NPC { id: string; x: number; z: number; facing: number; clip: string }
+export interface NPC { id: string; x: number; z: number; facing: number; clip: string; area: Area }
 export interface Timeline { verb: string; phase: 'approach' | 'prepare' | 'contact' | 'recover'; progress: number; target: string | null }
 export interface Snapshot {
   area: Area; player: Player; dog: Dog; box: Point; key: { held: boolean }; lockedDoorOpen: boolean; npcs: NPC[];
@@ -20,6 +22,7 @@ export interface Snapshot {
   nearby: string | null;
   timeline: Timeline | null; time: number; doors: Record<string, number>;
   props: { ball: { x: number; y: number; z: number } };
+  rooms: RoomState;
 }
 interface RunningAction {
   verb: string; target?: WorldObject; area: Area; duration: number; elapsed: number; path: Point[];
@@ -32,8 +35,17 @@ interface RunningAction {
   ballSource?: { x: number; y: number; z: number };
   ballCaught?: boolean;
   dogReturn?: Point;
+  deed?: Deed;
+  /** Room whose collection a success counts for (null: never). */
+  credit?: Area | null;
+  discovered?: boolean;
+  deedPath?: Point[];
 }
-const emptyRooms = (): Record<Area, string[]> => ({ hallway: [], sitting: [], dog: [], storage: [] });
+const emptyRooms = (): Record<Area, string[]> => Object.fromEntries(AREAS.map(area => [area, []])) as unknown as Record<Area, string[]>;
+const HOME_FACING: Record<string, number> = { 'npc-a': Math.PI / 2, 'npc-b': -Math.PI / 2 };
+/** Where an invited guest stands in the music room. */
+const GUEST_SPOT = { x: 15.2, z: 3.9 };
+const PERFORMING = /piano|guitar|drum|sing|dance/;
 const smooth = (n: number) => n * n * (3 - 2 * n);
 
 /** Headless world. All durations, gravity, reactions and discoveries run at exactly 60 Hz. */
@@ -43,7 +55,11 @@ export class Mansion {
   private box = { x: 14.4, z: -5.4 };
   private keyHeld = false;
   private doorOpen = false;
-  private npcs: NPC[] = [{ id: 'npc-a', x: -.8, z: -7, facing: Math.PI / 2, clip: 'talk' }, { id: 'npc-b', x: .8, z: -7.4, facing: -Math.PI / 2, clip: 'talk' }];
+  private npcs: NPC[] = [{ id: 'npc-a', x: -.8, z: -7, facing: Math.PI / 2, clip: 'talk', area: 'sitting' }, { id: 'npc-b', x: .8, z: -7.4, facing: -Math.PI / 2, clip: 'talk', area: 'sitting' }];
+  private rooms: RoomState = initialRooms();
+  /** The invited guest: following the player's trail, visiting the music room, or walking home. */
+  private guest = { mode: 'home' as 'home' | 'follow' | 'visit' | 'return', trail: [] as Point[], path: [] as Point[], left: false };
+  private readonly world: DeedWorld;
   private discoveries = emptyRooms();
   private hidden = emptyRooms();
   private events: SimEvent[] = [];
@@ -63,23 +79,39 @@ export class Mansion {
   private time = 0;
   private accumulator = 0;
   private seated = false;
-  private doors: Record<string, number> = { sitting: 0, dog: 0, storage: 0 };
+  private doors: Record<string, number> = Object.fromEntries(SIDE_ROOMS.map(area => [area, 0]));
 
+  constructor() {
+    const self = this;
+    this.world = {
+      get rooms() { return self.rooms; },
+      get time() { return self.time; },
+      say: (text, target) => { self.events.push({ type: 'say', text, target }); },
+      effect: (effect, target) => { self.events.push({ type: 'effect', effect, target }); },
+      guest: (id, clip) => {
+        const npc = self.npcs.find(n => n.id === id);
+        if (npc) { npc.clip = clip; npc.facing = Math.atan2(self.player.x - npc.x, self.player.z - npc.z); }
+      },
+    };
+  }
   objects(): WorldObject[] {
-    return OBJECTS.filter(o => !(o.id === 'key' && this.keyHeld)).map(o => {
+    return OBJECTS.filter(o => !(o.id === 'key' && this.keyHeld) && present(o, this.rooms)).map(o => {
       if (o.id === 'box') return { ...o, ...this.box };
       if (o.id === 'dog') return { ...o, x: this.dog.x, z: this.dog.z, area: this.dog.area };
       const npc = this.npcs.find(n => n.id === o.id);
-      return npc ? { ...o, x: npc.x, z: npc.z } : { ...o };
+      // A guest who is out and about steps aside like the dog, so a doorway is never blocked.
+      return npc ? { ...o, x: npc.x, z: npc.z, area: npc.area, solid: npc.id !== this.rooms.invited } : { ...o };
     });
   }
+  /** People at home in the sitting room (an invited guest is elsewhere). */
+  private homeNpcs(): NPC[] { return this.npcs.filter(n => n.id !== this.rooms.invited); }
   snapshot(): Snapshot {
     const counters = {} as Snapshot['counters'];
     for (const area of Object.keys(NORMAL) as Area[]) counters[area] = { found: this.discoveries[area].length, total: NORMAL[area].length };
     return JSON.parse(JSON.stringify({ area: this.area, player: this.player, dog: this.dog, box: this.box, key: { held: this.keyHeld }, lockedDoorOpen: this.doorOpen, npcs: this.npcs,
       counters, hidden: this.hidden, discoveries: this.discoveries, lastRemark: this.lastRemark, lastResponseKind: this.lastResponseKind, selected: this.selected, nearby: this.nearest(1.6)?.id ?? null,
       timeline: this.running ? { verb: this.running.verb, target: this.running.target?.id ?? null, phase: this.running.phase, progress: this.running.elapsed / this.running.duration } : null,
-      time: this.time, doors: this.doors, props: { ball: this.ball } }));
+      time: this.time, doors: this.doors, props: { ball: this.ball }, rooms: this.rooms }));
   }
   private get area(): Area { return areaAt(this.player.x, this.player.z); }
   drainEvents(): SimEvent[] { const events = this.events; this.events = []; return events; }
@@ -96,7 +128,7 @@ export class Mansion {
     this.movement = length > 1 ? { x: x / length, z: z / length } : { x, z };
     if (length) {
       this.lastMovement = { ...this.movement }; this.movementAge = 0;
-      if (this.running?.phase === 'approach' || this.running?.mime) this.cancelAction();
+      if (this.running?.phase === 'approach' || this.running?.mime || this.running?.deed?.persistent) this.cancelAction();
       if (this.seated) { this.standUp(); this.player.clip = 'idle'; }
     }
   }
@@ -110,11 +142,15 @@ export class Mansion {
     const { noun } = parsed;
     let verb = ALIASES[parsed.verb] ?? parsed.verb;
     if (['grab', 'hold', 'have'].includes(verb) && !this.keyHeld && this.area === 'storage' && (noun === 'key' || !noun && this.selected === 'key')) verb = 'get';
+    const deed = this.chooseDeed(verb, noun);
+    if (deed === 'clarify') return;
+    if (deed) { if (parsed.corrected) this.events.push({ type: 'say', text: parsed.corrected }); this.startDeed(deed.deed, deed.target); return; }
+    if ((verb === 'join' || verb === 'listen') && this.area === 'sitting' && this.rooms.invited) { this.mime(verb, 'shrug'); this.remark('いまは、ひとりしか いないね。', 'refused'); return; }
     const definition = ACTIONS[verb] ?? { duration: 1 };
     const objects = this.objects().filter(o => o.area === this.area);
     const feedingDog = verb === 'feed' && (!noun || ['dog', 'food', 'bowl'].includes(noun)) && (!this.selected || ['dog', 'food', 'bowl'].includes(objects.find(o => o.id === this.selected)?.kind ?? ''));
     const result = targetFor(definition, objects, this.player, feedingDog ? 'bowl' : noun, feedingDog ? null : this.selected);
-    if (result.kind === 'clarify') { this.remark(`どれに？ ${result.targets.map(o => `${NOUNS.find(n => n.id === o.kind)?.ja ?? o.kind} / ${o.kind}`).join('、')}`, 'clarify'); return; }
+    if (result.kind === 'clarify') { this.clarify(result.targets); return; }
     const target = result.target;
     if (parsed.corrected) this.events.push({ type: 'say', text: parsed.corrected });
     // A bare verb is about whatever is close by, even when that thing cannot do it: that is where the jokes are.
@@ -139,6 +175,68 @@ export class Mansion {
     if (this.seated && verb !== 'sit') this.standUp();
     this.begin(verb, definition, rough ? context : target, true, verb === 'talk' && target?.kind === 'dog' ? 'talk-dog' : definition.clip ?? verb);
     if (this.running && ['look', 'swim', 'fly', 'dance', 'sing', 'think', 'read', 'study', 'hide', 'lift', 'kick', 'hit'].includes(verb)) this.remark(this.remarks.choose(verb, contextKind, this.area), 'fun');
+  }
+  private clarify(targets: WorldObject[]): void {
+    this.remark(`どれに？ ${targets.map(o => `${NOUNS.find(n => n.id === o.kind)?.ja ?? o.kind} / ${nounLabel(o.kind)}`).join('、')}`, 'clarify');
+  }
+  /** The deed variant for this verb here, and what it acts on. A named or selected thing wins; otherwise the nearest. */
+  private chooseDeed(verb: string, noun?: string): { deed: Deed; target?: WorldObject } | 'clarify' | null {
+    const variants = DEEDS.filter(d => d.verb === verb && (d.area === this.area || d.area === 'any') && (!d.when || d.when(this.world)));
+    if (!variants.length) return null;
+    const objects = this.objects().filter(o => o.area === this.area);
+    const named = (o: WorldObject, word: string) => o.kind === word || !!o.names?.includes(word);
+    const gather = (useSelection: boolean) => {
+      const pairs: { deed: Deed; target?: WorldObject; gap: number }[] = [];
+      for (const deed of variants) {
+        if (!deed.kinds.length) { if ((!noun || deed.about?.includes(noun)) && !pairs.some(p => p.deed === deed)) pairs.push({ deed, gap: 0 }); continue; }
+        const own = noun && !deed.about?.includes(noun) ? noun : undefined;
+        for (const o of objects) {
+          if (!deed.kinds.includes(o.kind) || (own ? !named(o, own) : useSelection && this.selected && o.id !== this.selected)) continue;
+          pairs.push({ deed, target: o, gap: Math.max(0, distance(this.player, o) - Math.max(o.width, o.depth) / 2) });
+        }
+      }
+      return pairs.sort((a, b) => a.gap - b.gap);
+    };
+    let pairs = gather(true);
+    if (!pairs.length && !noun && this.selected) pairs = gather(false);
+    if (!pairs.length) return null;
+    const [first, second] = pairs;
+    if (second && second.deed !== first.deed && second.target && first.target && second.target.kind !== first.target.kind && second.gap - first.gap < .15) {
+      this.clarify([first.target, second.target]); return 'clarify';
+    }
+    return first;
+  }
+  private startDeed(deed: Deed, target?: WorldObject): void {
+    const reason = deed.needs?.(this.world, target);
+    if (reason) { this.mime(deed.verb, 'shrug', target); this.remark(reason, 'refused'); return; }
+    const goal = this.deedSpot(deed, target);
+    // Deeds walk anywhere within the room; only a person elsewhere in a long room is "too far".
+    if (goal && distance(this.player, goal) > ROOMS[this.area].width) { this.remark(TEXT.distant, 'refused'); return; }
+    if (this.seated) this.standUp();
+    if (!this.player.grounded || this.player.y > .1) { this.remark('まず、ゆかにおりよう。', 'refused'); return; }
+    const clip = (target && deed.clips?.[target.kind]) ?? deed.clip;
+    const a: RunningAction = { verb: deed.verb, deed, target, area: this.area, credit: deed.credit === undefined ? this.area : deed.credit, duration: deed.duration, elapsed: 0, path: [], pathTime: 0, phase: 'prepare', success: true, applied: false, start: { ...this.player }, clip };
+    this.running = a; this.player.action = deed.verb; this.lastResponseKind = 'fun';
+    if (goal && distance(this.player, goal) > .1) {
+      const path = approachPath(this.player, goal, 0, this.objects(), this.area, areaAt);
+      if (!path) { this.cancelAction(); this.remark(TEXT.path, 'refused'); return; }
+      a.path = path; a.phase = 'approach'; this.player.clip = 'walk';
+    } else this.ready(a);
+  }
+  /** Where to stand for a deed: a fixed spot, a side of the object, or beside a person. */
+  private deedSpot(deed: Deed, target?: WorldObject): Point | undefined {
+    if (deed.stand) return deed.stand;
+    if (!target || !deed.side) return undefined;
+    const side = typeof deed.side === 'string' ? deed.side : deed.side[target.kind] ?? 'here';
+    const gap = .35;
+    switch (side) {
+      case 'east': return { x: target.x + target.width / 2 + gap, z: target.z };
+      case 'west': return { x: target.x - target.width / 2 - gap, z: target.z };
+      case 'north': return { x: target.x, z: target.z - target.depth / 2 - gap };
+      case 'south': return { x: target.x, z: target.z + target.depth / 2 + gap };
+      case 'beside': return this.besidePoint(target, .6) ?? this.edgePoint(target, .6);
+      default: return undefined;
+    }
   }
   private nearest(range: number): WorldObject | undefined {
     const gap = (o: WorldObject) => Math.max(0, distance(this.player, o) - Math.max(o.width, o.depth) / 2);
@@ -184,7 +282,8 @@ export class Mansion {
       const gap = living && verb !== 'feed' ? (verb === 'love' || verb === 'touch' ? .4 : .6) : .28;
       let goal = this.edgePoint(approachObject, gap);
       // Chairs face the camera; the locked door faces the hallway. Both are used from the front.
-      if (verb === 'sit' || verb === 'open') goal = { x: target.x, z: target.z + target.depth / 2 + .28 };
+      if (verb === 'open') goal = { x: target.x, z: target.z + target.depth / 2 + .28 };
+      if (verb === 'sit') { const f = target.facing ?? 0, out = (Math.abs(Math.sin(f)) > .5 ? target.width : target.depth) / 2 + .28; goal = { x: target.x + Math.sin(f) * out, z: target.z + Math.cos(f) * out }; }
       if (living && verb !== 'feed') goal = this.besidePoint(target, gap) ?? goal;
       if (!clearAt(goal.x, goal.z, this.player.y, this.objects())) {
         const choices = [
@@ -217,11 +316,19 @@ export class Mansion {
   private ready(a: RunningAction): void {
     a.start = { x: this.player.x, y: this.player.y, z: this.player.z }; a.phase = 'prepare'; this.player.clip = a.clip;
     if (a.target) this.face(a.target);
+    if (a.deed) {
+      const seat = a.deed.seat ? this.objects().find(o => o.id === a.deed!.seat) : undefined;
+      if (seat) { a.end = { x: seat.x, z: seat.z, y: 0 }; this.player.facing = seat.facing ?? 0; }
+      if (a.deed.facing !== undefined) this.player.facing = a.deed.facing;
+      const line = a.deed.line?.(this.world, a.target);
+      if (line) this.remark(line, 'fun');
+      return;
+    }
     if (a.verb === 'listen') this.face({ x: (this.npcs[0].x + this.npcs[1].x) / 2, z: (this.npcs[0].z + this.npcs[1].z) / 2 });
-    if (a.verb === 'sit') this.player.facing = 0;
+    if (a.verb === 'sit') this.player.facing = a.target?.facing ?? 0;
     if (a.target?.kind === 'dog' && a.verb !== 'feed') this.dog.facing = Math.atan2(this.player.x - this.dog.x, this.player.z - this.dog.z);
     if ((a.verb === 'push' || a.verb === 'pull') && a.target) this.prepareBox(a);
-    if (a.verb === 'sit' && a.target) a.end = { x: a.target.x, z: a.target.z + .13, y: 0 };
+    if (a.verb === 'sit' && a.target) { const f = a.target.facing ?? 0; a.end = { x: a.target.x + Math.sin(f) * .13, z: a.target.z + Math.cos(f) * .13, y: 0 }; }
     if (a.verb === 'feed' && a.target) {
       const bowl = a.target;
       const goal = { x: bowl.x, z: bowl.z + bowl.depth / 2 + .28 };
@@ -230,9 +337,9 @@ export class Mansion {
     }
     if (a.verb === 'join') a.npcStarts = this.npcs.map(n => ({ x: n.x, z: n.z }));
     if (a.verb === 'play') {
-      const source = this.area === 'sitting' ? this.npcs[0] : this.player;
+      const source = this.area === 'sitting' ? this.homeNpcs()[0] : this.player;
       const facing = Math.atan2(this.dog.x - source.x, this.dog.z - source.z);
-      if (this.area === 'sitting') this.npcs[0].facing = facing;
+      if (this.area === 'sitting') this.homeNpcs()[0].facing = facing;
       const dx = Math.sin(facing), dz = Math.cos(facing);
       a.ballSource = { x: source.x + dx * .35, y: 1, z: source.z + dz * .35 };
       const candidates = [{ x: source.x + dx * 2.05, z: source.z + dz * 2.05 }, { x: source.x + 1.7, z: source.z }, { x: source.x - 1.7, z: source.z }];
@@ -281,15 +388,21 @@ export class Mansion {
   private standUp(): void {
     if (!this.seated) return;
     this.seated = false;
-    const chair = this.objects().find(o => o.kind === 'chair' && distance(this.player, o) < .5);
+    const chair = this.objects().find(o => o.capabilities.includes('sittable') && distance(this.player, o) < .5);
     if (chair) {
-      for (const p of [{ x: chair.x, z: chair.z + .65 }, { x: chair.x + .65, z: chair.z }, { x: chair.x - .65, z: chair.z }, { x: chair.x, z: chair.z - .65 }]) {
+      const f = chair.facing ?? 0, out = Math.max(chair.width, chair.depth) / 2 + .4;
+      for (const p of [{ x: chair.x + Math.sin(f) * out, z: chair.z + Math.cos(f) * out }, { x: chair.x, z: chair.z + out }, { x: chair.x + out, z: chair.z }, { x: chair.x - out, z: chair.z }, { x: chair.x, z: chair.z - out }]) {
         if (clearAt(p.x, p.z, 0, this.objects())) { this.player.x = p.x; this.player.z = p.z; break; }
       }
     }
   }
   private remark(text: string, kind: ResponseKind): void { this.lastRemark = text; this.lastResponseKind = kind; this.events.push({ type: 'remark', text }); }
-  private cancelAction(): void { this.running = null; this.player.action = null; this.player.clip = 'idle'; }
+  private cancelAction(): void {
+    // Walking away from a seated deed (watching from the bench) gets up first.
+    const a = this.running;
+    if (a?.deed?.seat && a.phase !== 'approach') { this.player.x = a.start.x; this.player.z = a.start.z; }
+    this.running = null; this.player.action = null; this.player.clip = 'idle';
+  }
   step(seconds: number): void {
     if (!Number.isFinite(seconds) || seconds < 0) return;
     this.accumulator += seconds;
@@ -308,19 +421,103 @@ export class Mansion {
       if (!airborne && !this.running) this.player.clip = this.seated ? 'sit' : Math.hypot(vector.x, vector.z) > 0 ? 'walk' : 'idle';
     }
     if (!(this.running && ['climb', 'sit'].includes(this.running.verb) && this.running.success)) this.gravity();
-    if (this.dog.following && distance(old, this.player) > .001) {
-      const tail = this.trail[this.trail.length - 1];
-      if (!tail || distance(tail, this.player) > .09) this.trail.push({ x: this.player.x, z: this.player.z });
+    if (distance(old, this.player) > .001) {
+      for (const trail of [this.dog.following ? this.trail : null, this.guest.mode === 'follow' ? this.guest.trail : null]) {
+        if (!trail) continue;
+        const tail = trail[trail.length - 1];
+        if (!tail || distance(tail, this.player) > .09) trail.push({ x: this.player.x, z: this.player.z });
+      }
     }
     if (oldArea !== this.area) {
       this.selected = null;
-      if (this.dog.area === this.area && this.area === 'sitting') this.events.push({ type: 'say', text: 'わあ、かわいい！', target: 'npc-a' });
+      const host = this.homeNpcs()[0]?.id;
+      if (this.dog.area === this.area && this.area === 'sitting' && host) this.events.push({ type: 'say', text: 'わあ、かわいい！', target: host });
+      if (this.area === 'kitchen' && this.rooms.carried === 'basket') this.deliverBasket();
     }
     this.advanceDog(dt);
-    for (const area of ['sitting', 'dog', 'storage'] as const) {
-      const near = Math.hypot(this.player.x - ROOMS[area].x, this.player.z + 3) < 1.8 || Math.hypot(this.dog.x - ROOMS[area].x, this.dog.z + 3) < 1.4;
+    this.advanceGuest(dt);
+    this.advanceRooms(dt);
+    for (const area of SIDE_ROOMS) {
+      const door = { x: ROOMS[area].x, z: doorZ(area) };
+      const guest = this.npcs.find(n => n.id === this.rooms.invited);
+      const near = distance(this.player, door) < 1.8 || distance(this.dog, door) < 1.4 || (!!guest && distance(guest, door) < 1.4);
       this.doors[area] += Math.max(-dt * 3, Math.min(dt * 3, (near ? 1 : 0) - this.doors[area]));
     }
+  }
+  /** Walking into the kitchen with the harvest: the vegetables go onto the cutting board. */
+  private deliverBasket(): void {
+    const g = this.rooms.greenhouse;
+    if (this.rooms.carriedVia === 'carry') this.discoverVerb('carry', 'greenhouse');
+    this.rooms.kitchen.garden += g.basket; this.rooms.kitchen.veg = 'whole';
+    g.basket = 0; g.basketHome = true;
+    this.rooms.carried = null; this.rooms.carriedVia = null;
+    this.events.push({ type: 'say', text: 'とれたて やさい、とうちゃく！' });
+  }
+  /** Slow world changes: vegetables ripen again, trimmed leaves grow back, the juice is refilled. */
+  private advanceRooms(dt: number): void {
+    const g = this.rooms.greenhouse, k = this.rooms.kitchen;
+    if (g.regrowAt && this.time >= g.regrowAt) {
+      if (g.tomato < 3) g.tomato++;
+      if (g.carrot < 3) g.carrot++;
+      g.regrowAt = g.tomato < 3 || g.carrot < 3 ? this.time + 30 : 0;
+    }
+    if (g.trimmed && this.time - g.trimmedAt > 60) g.trimmed = false;
+    if (k.juice < 1 && this.running?.verb !== 'drink') k.juice = Math.min(1, k.juice + dt / 12);
+  }
+  /** Walk along points at a speed; returns true when the last point is reached. */
+  private walk(entity: { x: number; z: number; facing: number }, points: Point[], speed: number, dt: number, keep = 0): boolean {
+    let budget = speed * dt;
+    let remaining = points.reduce((sum, p, i) => sum + distance(i ? points[i - 1] : entity, p), 0);
+    while (points.length && budget > 1e-5 && remaining > keep) {
+      const goal = points[0], d = distance(entity, goal), n = Math.min(d, budget, remaining - keep);
+      if (d < .001) { points.shift(); continue; }
+      const dx = (goal.x - entity.x) / d, dz = (goal.z - entity.z) / d;
+      entity.x += dx * n; entity.z += dz * n; entity.facing = Math.atan2(dx, dz);
+      budget -= n; remaining -= n;
+      if (d <= n + .001) points.shift();
+    }
+    return !points.length || remaining <= keep + .001;
+  }
+  /** An invited guest follows the player's trail, stays in the music room, and walks home when the player leaves it. */
+  private advanceGuest(dt: number): void {
+    const id = this.rooms.invited;
+    if (!id) return;
+    const npc = this.npcs.find(n => n.id === id)!, home = OBJECTS.find(o => o.id === id)!, g = this.guest;
+    if (this.running?.target?.id === id && this.running.phase !== 'approach') return;
+    if (g.mode === 'home') { g.mode = 'follow'; g.left = false; g.trail = this.routeBetween(npc, this.player); }
+    let moving = false;
+    if (g.mode === 'follow') {
+      const before = { x: npc.x, z: npc.z };
+      const far = distance(npc, this.player) > 3.5;
+      this.walk(npc, g.trail, far ? 3.4 : PHYSICS.guestSpeed, dt, PHYSICS.guestDistance);
+      moving = distance(before, npc) > .001;
+      npc.area = areaAt(npc.x, npc.z);
+      if (npc.area !== 'sitting') g.left = true;
+      if (npc.area === 'music' && this.area === 'music') {
+        g.mode = 'visit'; g.path = [GUEST_SPOT];
+        this.discoverVerb('invite', 'music');
+        this.events.push({ type: 'say', text: 'わあ、がっきが いっぱい！', target: id });
+      } else if (g.left && npc.area === 'sitting' && this.area === 'sitting') { g.mode = 'return'; g.path = [{ x: home.x, z: home.z }]; }
+    } else if (g.mode === 'visit') {
+      const before = { x: npc.x, z: npc.z };
+      this.walk(npc, g.path, PHYSICS.guestSpeed, dt);
+      moving = distance(before, npc) > .001;
+      if (this.area !== 'music') { g.mode = 'return'; g.path = this.routeBetween(npc, home); }
+    } else if (g.mode === 'return') {
+      moving = true;
+      if (this.walk(npc, g.path, PHYSICS.guestSpeed, dt)) {
+        npc.x = home.x; npc.z = home.z; npc.facing = HOME_FACING[id]; npc.clip = 'talk'; npc.area = 'sitting';
+        this.rooms.invited = null; g.mode = 'home'; g.trail = []; g.path = [];
+        return;
+      }
+    }
+    npc.area = areaAt(npc.x, npc.z);
+    if (moving) { npc.clip = 'walk'; return; }
+    if (npc.area === 'music') {
+      const performing = !!this.running?.deed && PERFORMING.test(this.running.clip);
+      npc.clip = this.rooms.music.radio ? 'dance' : performing ? 'clap' : 'idle';
+      if (!this.rooms.music.radio) npc.facing = Math.atan2(this.player.x - npc.x, this.player.z - npc.z);
+    } else npc.clip = 'idle';
   }
   private translate(dx: number, dz: number): void {
     const objects = this.objects();
@@ -340,7 +537,7 @@ export class Mansion {
     const dt = PHYSICS.tick;
     if (a.phase === 'approach') {
       a.pathTime += dt;
-      if (a.pathTime > 3.8) { this.cancelAction(); this.remark(TEXT.path, 'refused'); return; }
+      if (a.pathTime > (a.deed ? 6 : 3.8)) { this.cancelAction(); this.remark(TEXT.path, 'refused'); return; }
       const goal = a.path[0];
       if (!goal) { this.ready(a); return; }
       const d = distance(this.player, goal), n = Math.min(d, PHYSICS.speed * dt);
@@ -351,6 +548,7 @@ export class Mansion {
     a.elapsed = Math.min(a.duration, a.elapsed + dt);
     const progress = a.elapsed / a.duration;
     a.phase = progress < .22 ? 'prepare' : progress < .8 ? 'contact' : 'recover';
+    if (a.deed) { this.advanceDeed(a, progress); return; }
     const contact = smooth(Math.max(0, Math.min(1, (progress - .2) / .6)));
     if (a.ballSource && a.ballGoal && !a.ballCaught) {
       const t = Math.max(0, Math.min(1, (progress - .25) / .33));
@@ -382,11 +580,11 @@ export class Mansion {
     if (progress >= (a.verb === 'feed' ? .65 : .3) && !a.applied) { a.applied = true; this.react(a); }
     if (progress + 1e-8 >= 1) {
       if (a.success) this.discover(a);
-      if (a.verb === 'sit' && a.success) { this.seated = true; this.player.facing = 0; }
+      if (a.verb === 'sit' && a.success) { this.seated = true; this.player.facing = a.target?.facing ?? 0; }
       if (a.verb === 'climb' && a.success) { this.player.grounded = true; this.velocityY = 0; }
       this.cancelAction();
       this.dogActionPath = [];
-      this.npcs.forEach((npc, i) => { npc.clip = 'talk'; npc.facing = i ? -Math.PI / 2 : Math.PI / 2; });
+      this.resetHosts();
       if (!this.dog.following && this.dog.mode !== 'stay') { this.dog.mode = 'idle'; this.dog.clip = 'idle'; }
     }
   }
@@ -419,24 +617,67 @@ export class Mansion {
       if (a.verb !== 'listen') for (const n of involved) { n.clip = a.verb === 'join' ? 'join' : 'talk'; n.facing = Math.atan2(this.player.x - n.x, this.player.z - n.z); }
       this.events.push({ type: 'say', text: a.verb === 'listen' ? 'それでね……' : a.verb === 'join' ? 'いっしょに、どうぞ！' : 'やあ！ いい日だね。', target: involved[0]?.id });
     }
-    if (a.verb === 'play' && this.area === 'sitting') { this.npcs[0].clip = 'play'; this.events.push({ type: 'say', text: 'それっ！ もっておいで！', target: 'npc-a' }); }
+    if (a.verb === 'play' && this.area === 'sitting') {
+      const host = this.homeNpcs()[0];
+      host.clip = 'play'; this.events.push({ type: 'say', text: 'それっ！ もっておいで！', target: host.id });
+    }
   }
-  private discover(a: RunningAction): void {
-    const normal = NORMAL[a.area].includes(a.verb);
-    const hidden = HIDDEN[a.area].includes(a.verb);
+  /** People at home go back to chatting with each other. */
+  private resetHosts(): void {
+    for (const npc of this.homeNpcs()) { npc.clip = 'talk'; npc.facing = HOME_FACING[npc.id]; }
+  }
+  /** Seat in and out, the optional walk afterwards, the effect, and the discovery of a deed. */
+  private advanceDeed(a: RunningAction, progress: number): void {
+    const deed = a.deed!, dt = PHYSICS.tick;
+    if (a.end) {
+      const w = progress < .15 ? smooth(progress / .15) : progress > .88 ? smooth((1 - progress) / .12) : 1;
+      this.player.x = a.start.x + (a.end.x - a.start.x) * w;
+      this.player.z = a.start.z + (a.end.z - a.start.z) * w;
+    }
+    if (deed.travel && progress >= deed.travel.from) {
+      a.deedPath ??= approachPath(this.player, deed.travel, 0, this.objects(), this.area, areaAt) ?? [];
+      if (a.deedPath.length) {
+        const goal = a.deedPath[0], d = distance(this.player, goal), n = Math.min(d, PHYSICS.speed * dt);
+        if (d > .001) this.translate((goal.x - this.player.x) / d * n, (goal.z - this.player.z) / d * n);
+        if (distance(this.player, goal) < .04) a.deedPath.shift();
+        this.player.clip = 'carry-walk';
+      } else { this.player.facing = deed.travel.facing; this.player.clip = 'put'; }
+    }
+    if (!a.applied && progress >= (deed.applyAt ?? .3)) {
+      a.applied = true;
+      this.events.push({ type: 'sound', cue: deed.cue ?? deed.verb, target: a.target?.id });
+      deed.apply?.(this.world, a.target);
+      if (deed.persistent) this.credit(a);
+    }
+    if (progress + 1e-8 >= 1) {
+      this.credit(a);
+      this.cancelAction();
+      this.resetHosts();
+    }
+  }
+  private credit(a: RunningAction): void {
+    if (a.discovered) return;
+    a.discovered = true;
+    if (a.credit) this.discoverVerb(a.verb, a.credit); else this.lastResponseKind = 'fun';
+  }
+  private discover(a: RunningAction): void { this.discoverVerb(a.verb, a.area); }
+  private discoverVerb(verb: string, area: Area): void {
+    const normal = NORMAL[area].includes(verb);
+    const hidden = HIDDEN[area].includes(verb);
     if (!normal && !hidden) { this.lastResponseKind = 'fun'; return; }
-    const list = normal ? this.discoveries[a.area] : this.hidden[a.area];
-    if (list.includes(a.verb)) { this.lastResponseKind = 'repeat'; return; }
-    list.push(a.verb); this.lastResponseKind = normal ? 'normal' : 'hidden';
-    this.events.push({ type: normal ? 'discovery' : 'hidden', verb: a.verb, area: a.area }, { type: 'sound', cue: normal ? 'discovery' : 'hidden' }, { type: 'effect', effect: normal ? 'sparkle' : 'gold' });
-    if (normal && list.length === NORMAL[a.area].length) this.events.push({ type: 'effect', effect: 'confetti' });
+    const list = normal ? this.discoveries[area] : this.hidden[area];
+    if (list.includes(verb)) { this.lastResponseKind = 'repeat'; return; }
+    list.push(verb); this.lastResponseKind = normal ? 'normal' : 'hidden';
+    this.events.push({ type: normal ? 'discovery' : 'hidden', verb, area }, { type: 'sound', cue: normal ? 'discovery' : 'hidden' }, { type: 'effect', effect: normal ? 'sparkle' : 'gold' });
+    if (normal && list.length === NORMAL[area].length) this.events.push({ type: 'effect', effect: 'confetti' });
   }
+  /** Through the doorways: just inside and outside each door on the way. */
   private routeBetween(from: Point, to: Point): Point[] {
     const a = areaAt(from.x, from.z), b = areaAt(to.x, to.z);
     if (a === b) return [this.dogRoutePoint(to)];
     const points: Point[] = [];
-    if (a !== 'hallway') points.push({ x: ROOMS[a].x, z: -3.7 }, { x: ROOMS[a].x, z: -2.3 });
-    if (b !== 'hallway') points.push({ x: ROOMS[b].x, z: -2.3 }, { x: ROOMS[b].x, z: -3.7 });
+    if (a !== 'hallway') { const door = doorPoints(a); points.push(door.inside, door.outside); }
+    if (b !== 'hallway') { const door = doorPoints(b); points.push(door.outside, door.inside); }
     points.push({ x: to.x, z: to.z });
     return points;
   }
@@ -494,6 +735,14 @@ export class Mansion {
       }
     }
     this.dog.area = areaAt(this.dog.x, this.dog.z);
-    if (before !== 'sitting' && this.dog.area === 'sitting') { this.events.push({ type: 'say', text: 'わあ、いぬがきた！', target: 'npc-a' }); this.npcs.forEach(n => { n.clip = 'join'; }); }
+    const hosts = this.homeNpcs();
+    if (before !== 'sitting' && this.dog.area === 'sitting' && hosts.length) { this.events.push({ type: 'say', text: 'わあ、いぬがきた！', target: hosts[0].id }); hosts.forEach(n => { n.clip = 'join'; }); }
+    if (before !== 'aquarium' && this.dog.area === 'aquarium') this.events.push({ type: 'say', text: '……じーっ。', target: 'dog' });
+    // Settled in the aquarium room, the dog watches the fish; with the radio on, it bobs along.
+    const settled = !engaged && !this.dogActionPath.length && ['wag', 'idle', 'sit'].includes(this.dog.clip);
+    if (settled && this.dog.area === 'aquarium') {
+      const tank = OBJECTS.find(o => o.id === 'aquarium')!;
+      this.dog.clip = 'watch'; this.dog.facing = Math.atan2(tank.x - this.dog.x, tank.z - this.dog.z);
+    } else if (settled && this.dog.area === 'music' && this.rooms.music.radio) this.dog.clip = 'dance';
   }
 }

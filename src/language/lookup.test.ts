@@ -2,6 +2,11 @@
 import { lookupVerb } from "./lookup";
 
 describe("Japanese lookup", () => {
+  it.each([
+    ["まぜる", "mix"], ["つける", "turn on"], ["見せる", "show"], ["そだてる", "grow"]
+  ])("finds %s as %s", (input, verb) => {
+    expect(lookupVerb(input).some(v => v.en === verb)).toBe(true);
+  });
   it("finds kana, kanji, katakana and inflected forms", () => {
     for (const input of ["すわる", "座る", "スワリマス", "すわって"]) expect(lookupVerb(input).some(v => v.en === "sit"), input).toBe(true);
     expect(lookupVerb("押した").some(v => v.en === "push")).toBe(true);

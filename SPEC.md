@@ -9,14 +9,16 @@ Rough prototype: prove the discovery gameplay. Plain low-poly primitives are
 fine. Behaviour, readable animation and funny reactions matter more than looks.
 
 ## World
-One continuous layout: an entrance hallway running along X, with three rooms on
-its north side (sitting, dog, storage), each joined by a real doorway.
-Doors swing open automatically as the player approaches. All three rooms are open from the start.
+One continuous layout: a hallway running along X with eight rooms, each joined by a real doorway.
+North side, west to east: study, sitting, dog, storage. South side: greenhouse, kitchen, aquarium, music
+(door centres x -8, 0, 8, 16 on both sides). The camera always looks north; a south room's far wall holds its door,
+and its near wall is cut low. Doors swing open automatically as the player approaches. All rooms are open from the start.
 The player physically walks between rooms. A small locked door sits in the hallway.
 Fixed elevated angled camera per area, looking north, easing between areas; no
 manual control. The wall between the camera and the active room is cut away (low)
 so it never hides the player. Only the active area (plus the neighbour during a transition) is drawn.
-Room state (box position, dog location, key, opened door, seats) persists while
+Room state (box position, dog location, key, opened door, seats, and the newer rooms' state: notebook, picture, tank dirt,
+harvest, radio, meal, carried item, invited guest) persists while
 the page is open. Nothing is saved across reloads.
 
 ## Controls
@@ -48,6 +50,11 @@ The collection panel shows only found verbs, by room, with Japanese gloss and re
 | Sitting | talk, join, sit, listen | play (needs the dog in the room) |
 | Dog | touch, love, like, feed, play, talk | come |
 | Storage | push, pull, climb, jump | get (the key) |
+| Study | write, draw, study, read | show (the drawing, to a person) |
+| Aquarium | look, watch, feed, clean | catch (a fish, with the net; it goes back) |
+| Greenhouse | water, grow, cut, pick | carry (the full basket, into the kitchen) |
+| Music | turn on, listen, sing, dance, play | invite (a sitting-room person, who walks in) |
+| Kitchen | cook, eat, drink, wash, cut, mix | serve (a cooked meal, to a person) |
 | Hallway | - | open (locked door, with the key) |
 
 ### Sitting room: two NPCs in conversation, several chairs, small table, decoration
@@ -87,6 +94,18 @@ hand reach for the key is ~1.6 m above the feet and ~0.8 m sideways.
   from the top of a box placed close to the key. Key is kept and shown as a small icon.
 - In the hallway, "open" on the small locked door without the key: rattles, 「カギがかかっている。」. With the key: it opens on a tiny
   closet with a silly surprise, hidden discovery.
+
+### Newer rooms (data-driven "deeds" in `src/sim/deeds.ts`)
+Each deed names verb, room, object kinds, where to stand or sit, the clip, and the state it changes. Visible state persists:
+notebook lines, the drawing, a dirty or clean tank, picked produce (regrows), planted pots, the radio, the meal.
+- **Carrying.** One carried item at a time: typing the hidden verb where the item is picks it up ("show" at the drawing, "carry"
+  at a full basket, "serve" at a cooked plate); carry/get/hold/grab/lift also pick up, without credit. The discovery happens at the
+  meaningful moment: showing the picture to a person (it is then pinned on the sitting-room wall), arriving in the kitchen with the
+  basket (only if picked up with "carry"), serving the meal to a person. "drop" returns the item.
+- **invite** a sitting-room person: they follow the player's trail and the discovery counts when they walk into the music room.
+  They dance if the radio is on, and walk home when the player leaves. While a guest is away, join/listen are refused.
+- **Cross-room.** The harvest becomes meal ingredients; the dog watches the fish, and dances to the radio.
+- "turn on/off" (also "turn the radio on") are phrasal verbs. The radio plays an original synthesised loop, quieter outside the room.
 
 ## Other commands
 Every recognised verb must answer with something. Five cases: normal discovery / hidden discovery / executable for fun /

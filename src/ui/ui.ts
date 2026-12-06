@@ -1,11 +1,13 @@
 import { lookupVerb } from '../language/lookup';
 import { NOUNS, verbById } from '../language/vocab';
-import { OBJECTS } from '../data/world';
+import { nounLabel, OBJECTS, ROOMS, type Area } from '../data/world';
 import type { Snapshot, SimEvent } from '../sim/simulation';
 import type { MansionAudio } from '../audio/audio';
 import './style.css';
 
-const ROOM_NAMES: Record<string, string> = { hallway: 'ろうか', sitting: 'おしゃべりのへや', dog: '犬のへや', storage: 'ものおき' };
+/** Collection order: the original three rooms, then the newer ones, then the hallway. */
+const COLLECTION_ORDER: readonly Area[] = ['sitting', 'dog', 'storage', 'study', 'kitchen', 'aquarium', 'greenhouse', 'music', 'hallway'];
+const roomName = (area: string): string => area === 'dog' ? '犬のへや' : ROOMS[area as Area]?.name ?? area;
 type Project = (position: { x: number; y: number; z: number }) => { x: number; y: number; visible?: boolean };
 
 export class MansionUI {
@@ -136,20 +138,21 @@ export class MansionUI {
     const counterSignature = `${snapshot.area}:${count?.found}:${count?.total}`;
     if (counterSignature !== this.counterSignature) {
       this.counterSignature = counterSignature;
-      this.room.textContent = ROOM_NAMES[snapshot.area] ?? snapshot.area;
+      this.room.innerHTML = roomName(snapshot.area);
       this.counter.hidden = snapshot.area === 'hallway';
       this.counter.innerHTML = count ? `発見した<ruby>動詞<rt>どうし</rt></ruby>：${count.found} / ${count.total}` : '';
     }
     this.key.hidden = !snapshot.key.held;
     const targetId = snapshot.selected ?? snapshot.nearby;
     const target = OBJECTS.find(object => object.id === targetId);
-    const targetArea = target?.kind === 'dog' ? snapshot.dog.area : target?.area;
+    const guest = snapshot.npcs.find(npc => npc.id === target?.id);
+    const targetArea = target?.kind === 'dog' ? snapshot.dog.area : guest ? guest.area : target?.area;
     this.targetLabel.hidden = !project || !target || !!snapshot.timeline || snapshot.player.clip === 'sit' || !this.bubble.hidden || targetArea !== snapshot.area || (target.id === 'key' && snapshot.key.held);
     if (!this.targetLabel.hidden && target && project) {
       const dynamic = target.id === 'box' ? snapshot.box : target.id === 'dog' ? snapshot.dog : snapshot.npcs.find(npc => npc.id === target.id) ?? target;
       const screen = project({ x: dynamic.x, y: target.height + .24, z: dynamic.z });
       this.targetLabel.hidden = screen.visible === false;
-      this.targetLabel.textContent = `${NOUNS.find(noun => noun.id === target.kind)?.ja ?? ''} / ${target.kind}`;
+      this.targetLabel.textContent = `${NOUNS.find(noun => noun.id === target.kind)?.ja ?? ''} / ${nounLabel(target.kind)}`;
       this.targetLabel.style.left = `${screen.x}px`;
       this.targetLabel.style.top = `${screen.y}px`;
     }
@@ -159,14 +162,14 @@ export class MansionUI {
       this.collectionSignature = signature;
       this.collection.replaceChildren();
       let foundAny = false;
-      for (const area of ['sitting', 'dog', 'storage', 'hallway'] as const) {
+      for (const area of COLLECTION_ORDER) {
         const normal = snapshot.discoveries[area] ?? [], hidden = snapshot.hidden[area] ?? [];
         const verbs = [...new Set([...normal, ...hidden])];
         if (!verbs.length) continue;
         foundAny = true;
         const group = document.createElement('section'), title = document.createElement('h3');
         group.dataset.room = area;
-        title.textContent = ROOM_NAMES[area];
+        title.innerHTML = roomName(area);
         group.append(title);
         verbs.forEach(verb => {
           const row = document.createElement('p'), word = document.createElement('strong'), sound = document.createElement('button');

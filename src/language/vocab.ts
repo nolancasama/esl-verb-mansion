@@ -1034,6 +1034,131 @@ export const VERBS: readonly VerbEntry[] = [
       "stayed",
       "staying"
     ]
+  },
+  {
+    "id": "grow",
+    "ja": "そだてる",
+    "jaAccepted": [
+      "そだてる",
+      "育てる"
+    ],
+    "synonyms": [
+      "grew",
+      "grown",
+      "growing"
+    ]
+  },
+  {
+    "id": "pick",
+    "ja": "つむ",
+    "jaAccepted": [
+      "つむ",
+      "とる",
+      "しゅうかくする"
+    ],
+    "synonyms": [
+      "picked",
+      "picking",
+      "harvest",
+      "harvested"
+    ]
+  },
+  {
+    "id": "show",
+    "ja": "見せる",
+    "jaAccepted": [
+      "見せる",
+      "みせる"
+    ],
+    "synonyms": [
+      "showed",
+      "shown",
+      "showing"
+    ]
+  },
+  {
+    "id": "invite",
+    "ja": "さそう",
+    "jaAccepted": [
+      "さそう",
+      "しょうたいする"
+    ],
+    "synonyms": [
+      "invited",
+      "inviting"
+    ]
+  },
+  {
+    "id": "serve",
+    "ja": "出す",
+    "jaAccepted": [
+      "出す",
+      "だす",
+      "りょうりを出す",
+      "りょうりをだす"
+    ],
+    "synonyms": [
+      "served",
+      "serving"
+    ]
+  },
+  {
+    "id": "mix",
+    "ja": "まぜる",
+    "jaAccepted": [
+      "まぜる",
+      "混ぜる"
+    ],
+    "synonyms": [
+      "mixed",
+      "mixing",
+      "stir",
+      "stirred"
+    ]
+  },
+  {
+    "id": "watch",
+    "ja": "見まもる",
+    "jaAccepted": [
+      "見まもる",
+      "みまもる",
+      "じっと見る",
+      "じっとみる",
+      "かんさつする"
+    ],
+    "synonyms": [
+      "watched",
+      "watching",
+      "observe"
+    ]
+  },
+  {
+    "id": "turn on",
+    "ja": "つける",
+    "jaAccepted": [
+      "つける",
+      "スイッチを入れる",
+      "スイッチをいれる"
+    ],
+    "synonyms": [
+      "turned on",
+      "switch on",
+      "switched on"
+    ]
+  },
+  {
+    "id": "turn off",
+    "ja": "けす",
+    "jaAccepted": [
+      "けす",
+      "スイッチを切る",
+      "スイッチをきる"
+    ],
+    "synonyms": [
+      "turned off",
+      "switch off",
+      "switched off"
+    ]
   }
 ];
 
@@ -1159,6 +1284,266 @@ export const NOUNS: readonly NounEntry[] = [
     "id": "water",
     "ja": "水",
     "synonyms": []
+  },
+  {
+    "id": "desk",
+    "ja": "つくえ",
+    "synonyms": []
+  },
+  {
+    "id": "notebook",
+    "ja": "ノート",
+    "synonyms": [
+      "note"
+    ]
+  },
+  {
+    "id": "pencil",
+    "ja": "いろえんぴつ",
+    "synonyms": [
+      "pencils",
+      "colored pencils",
+      "colored pencil",
+      "crayon",
+      "crayons"
+    ]
+  },
+  {
+    "id": "textbook",
+    "ja": "きょうかしょ",
+    "synonyms": [
+      "workbook",
+      "homework",
+      "study materials"
+    ]
+  },
+  {
+    "id": "book",
+    "ja": "本",
+    "synonyms": [
+      "books",
+      "comic",
+      "picture book"
+    ]
+  },
+  {
+    "id": "aquarium",
+    "ja": "水そう",
+    "synonyms": [
+      "tank",
+      "fish tank"
+    ]
+  },
+  {
+    "id": "fish",
+    "ja": "金魚",
+    "synonyms": [
+      "goldfish",
+      "fishes"
+    ]
+  },
+  {
+    "id": "net",
+    "ja": "あみ",
+    "synonyms": [
+      "fish net"
+    ]
+  },
+  {
+    "id": "fishfood",
+    "ja": "金魚のえさ",
+    "synonyms": [
+      "fish food"
+    ]
+  },
+  {
+    "id": "sponge",
+    "ja": "スポンジ",
+    "synonyms": [
+      "cloth",
+      "towel"
+    ]
+  },
+  {
+    "id": "bench",
+    "ja": "ベンチ",
+    "synonyms": []
+  },
+  {
+    "id": "tomato",
+    "ja": "トマト",
+    "synonyms": [
+      "tomatoes"
+    ]
+  },
+  {
+    "id": "carrot",
+    "ja": "にんじん",
+    "synonyms": [
+      "carrots"
+    ]
+  },
+  {
+    "id": "vegetable",
+    "ja": "やさい",
+    "synonyms": [
+      "vegetables",
+      "veggies",
+      "veggie"
+    ]
+  },
+  {
+    "id": "seed",
+    "ja": "たね",
+    "synonyms": [
+      "seeds"
+    ]
+  },
+  {
+    "id": "pot",
+    "ja": "うえきばち",
+    "synonyms": [
+      "pots",
+      "flower pot",
+      "plant pot"
+    ]
+  },
+  {
+    "id": "can",
+    "ja": "じょうろ",
+    "synonyms": [
+      "watering can"
+    ]
+  },
+  {
+    "id": "scissors",
+    "ja": "はさみ",
+    "synonyms": [
+      "garden scissors",
+      "shears"
+    ]
+  },
+  {
+    "id": "basket",
+    "ja": "かご",
+    "synonyms": [
+      "baskets"
+    ]
+  },
+  {
+    "id": "radio",
+    "ja": "ラジオ",
+    "synonyms": [
+      "music player",
+      "stereo"
+    ]
+  },
+  {
+    "id": "piano",
+    "ja": "ピアノ",
+    "synonyms": [
+      "keyboard"
+    ]
+  },
+  {
+    "id": "guitar",
+    "ja": "ギター",
+    "synonyms": []
+  },
+  {
+    "id": "drum",
+    "ja": "たいこ",
+    "synonyms": [
+      "drums"
+    ]
+  },
+  {
+    "id": "music",
+    "ja": "おんがく",
+    "synonyms": [
+      "song",
+      "songs"
+    ]
+  },
+  {
+    "id": "sink",
+    "ja": "ながし",
+    "synonyms": []
+  },
+  {
+    "id": "board",
+    "ja": "まないた",
+    "synonyms": [
+      "cutting board",
+      "knife"
+    ]
+  },
+  {
+    "id": "mixing-bowl",
+    "ja": "ボウル",
+    "synonyms": [
+      "mixing bowl"
+    ]
+  },
+  {
+    "id": "stove",
+    "ja": "コンロ",
+    "synonyms": [
+      "frying pan",
+      "pan",
+      "oven"
+    ]
+  },
+  {
+    "id": "fridge",
+    "ja": "れいぞうこ",
+    "synonyms": [
+      "refrigerator"
+    ]
+  },
+  {
+    "id": "cup",
+    "ja": "コップ",
+    "synonyms": [
+      "cups",
+      "glass",
+      "juice"
+    ]
+  },
+  {
+    "id": "plate",
+    "ja": "おさら",
+    "synonyms": [
+      "plates",
+      "dish",
+      "dishes"
+    ]
+  },
+  {
+    "id": "meal",
+    "ja": "りょうり",
+    "synonyms": [
+      "dinner",
+      "lunch",
+      "breakfast",
+      "stew",
+      "soup"
+    ]
+  },
+  {
+    "id": "bread",
+    "ja": "パン",
+    "synonyms": []
+  },
+  {
+    "id": "stool",
+    "ja": "まるいす",
+    "synonyms": []
+  },
+  {
+    "id": "cabinet",
+    "ja": "たな",
+    "synonyms": ["cupboard"]
   }
 ];
 

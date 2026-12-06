@@ -4,6 +4,24 @@
  */
 interface RemarkRule { verb?: string | readonly string[]; kind?: string | readonly string[]; area?: string; living?: boolean; lines: readonly string[] }
 const RULES: readonly RemarkRule[] = [
+  // newer rooms: verb + thing
+  { verb: 'eat', kind: ['aquarium', 'fishfood'], lines: ['金魚は、食べものじゃないよ！ ともだち！', 'えさは、金魚のぶん！'] },
+  { verb: 'drink', kind: 'aquarium', lines: ['水そうの水は、のめないよ！', '金魚が「やめて〜」って顔してる。'] },
+  { verb: ['wash', 'water'], kind: 'aquarium', lines: ['水そうは、もう水でいっぱい！'] },
+  { verb: ['kick', 'hit', 'push', 'pull'], kind: 'aquarium', lines: ['水そうをゆらしたら、金魚がこわがるよ。'] },
+  { verb: ['touch', 'talk'], kind: 'aquarium', lines: ['ガラスごしに、金魚がぷくぷく。', 'ひんやりした ガラス。'] },
+  { verb: 'eat', kind: ['tomato', 'carrot'], lines: ['とれたてを まるかじり……は、あらってからにしよう。'] },
+  { verb: 'eat', kind: ['radio', 'piano', 'guitar', 'drum'], lines: ['がっきは、食べられないよ！'] },
+  { verb: 'eat', kind: ['desk', 'notebook', 'bookshelf', 'textbook', 'pencil', 'picture'], lines: ['紙は、おいしくないよ……。'] },
+  { verb: ['eat', 'drink'], kind: ['sink', 'stove', 'fridge', 'board', 'mixing-bowl'], lines: ['りょうりを してからにしよう。', 'まだ、なにも できていないよ。'] },
+  { verb: ['kick', 'hit'], kind: ['piano', 'guitar', 'drum', 'radio'], lines: ['がっきは、やさしくね。'] },
+  { verb: 'sit', kind: ['piano', 'drum', 'desk', 'aquarium', 'stove', 'sink'], lines: ['そこは、すわるところじゃないよ。'] },
+  { verb: ['touch', 'look'], kind: ['tomato', 'carrot'], lines: ['つやつや！ おいしそう。'] },
+  { verb: 'show', kind: 'dog', lines: ['犬は、絵より ボールがすきみたい。'] },
+  { verb: 'invite', kind: 'dog', lines: ['犬は、さそわなくても ついてきたそう。'] },
+  { verb: 'swim', area: 'aquarium', lines: ['水そうは、小さすぎる！ 金魚がびっくりしちゃう。'] },
+  { verb: 'swim', area: 'kitchen', lines: ['ながしで およぐのは、むりだよ。'] },
+  { verb: 'cook', area: 'greenhouse', lines: ['ここは はたけ。りょうりは、べつのへやでね。'] },
   // verb + thing
   { verb: 'eat', kind: 'box', lines: ['木の箱は食べられないよ！', 'かたくて、はがびっくりしちゃう。'] },
   { verb: 'eat', kind: ['food', 'bowl'], lines: ['これは犬のごはん！ ……ちょっとだけ、いいにおい。', '犬にじーっと見られてる気がする。'] },
@@ -139,6 +157,15 @@ const RULES: readonly RemarkRule[] = [
   { verb: 'play', lines: ['ひとりじゃんけん……あいこ。', 'だれかと、あそびたいな。'] },
   { verb: ['push', 'pull'], lines: ['空気は、かるいなあ。', 'うーん！ ……なにもうごかない。'] },
   { verb: 'climb', lines: ['ここには、のぼれそうなものがないよ。', 'かべは、つるつるだ。'] },
+  { verb: 'show', lines: ['見せる あいてが、いないなあ。', 'なにを見せよう？ ……かおかな。'] },
+  { verb: 'serve', lines: ['出せる りょうりが、まだないよ。', 'おさらは からっぽ。'] },
+  { verb: 'invite', lines: ['だれを さそおうかな？', 'おーい、いっしょにいこう！ ……へんじがない。'] },
+  { verb: 'mix', lines: ['まぜるものが、ないなあ。', 'くるくる。空気を まぜた。'] },
+  { verb: 'grow', lines: ['せが、のびたかな？ ……まだみたい。', 'ぐんぐん……のびるのは、あしたかな。'] },
+  { verb: 'pick', lines: ['つめるものが、ないなあ。', 'はなを、つまんでみた。'] },
+  { verb: 'watch', lines: ['じーっ……。なにも おこらない。', 'じっと見てたら、目がかわいた。'] },
+  { verb: 'turn on', lines: ['スイッチは、どこかな？'] },
+  { verb: 'turn off', lines: ['けすものが、ないね。'] },
   // anything else
   { living: true, lines: ['その子も、びっくりしちゃうよ。', 'やさしくしてあげよう。'] },
   { kind: 'box', lines: ['この箱、かたいね。', '木のにおいがする。'] },

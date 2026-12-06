@@ -2,7 +2,8 @@ import { test, expect, boot, place, precondition, snapshot } from "../mansion-ha
 
 test("every active area stays within the primitive-rendering budgets", async ({ page }) => {
   await boot(page);
-  for (const [area, x, z] of [["hallway", 0, -1.4], ["sitting", 0, -4.8], ["dog", 8, -4.8], ["storage", 16, -4.8]] as const) {
+  for (const [area, x, z] of [["hallway", 0, -1.4], ["sitting", 0, -4.8], ["dog", 8, -4.8], ["storage", 16, -4.8],
+    ["hallway", -8, -1.4], ["study", -8, -4.8], ["greenhouse", -8, 1.5], ["kitchen", 0, 1.5], ["aquarium", 8, 1.5], ["music", 16, 1.5]] as const) {
     await place(page, area, x, z);
     // Wait for the per-area camera transition to finish by observing stable render statistics.
     let previous = "";

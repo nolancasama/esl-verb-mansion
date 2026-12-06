@@ -45,4 +45,6 @@ export const MIMES: Readonly<Record<string, { clip: string; fun?: boolean }>> = 
   get: { clip: 'reach' }, grab: { clip: 'reach' }, hold: { clip: 'reach' }, open: { clip: 'reach' }, close: { clip: 'reach' },
   lift: { clip: 'lift' }, carry: { clip: 'lift' }, push: { clip: 'strain' }, pull: { clip: 'strain' },
   kick: { clip: 'kick' }, hit: { clip: 'kick' },
+  show: { clip: 'show' }, serve: { clip: 'serve' }, invite: { clip: 'come' }, mix: { clip: 'stir' }, grow: { clip: 'think' },
+  pick: { clip: 'reach' }, watch: { clip: 'look', fun: true }, 'turn on': { clip: 'press' }, 'turn off': { clip: 'press' },
 };

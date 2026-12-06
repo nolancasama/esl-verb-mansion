@@ -1,6 +1,11 @@
 import { test as base, expect, type Page } from "@playwright/test";
 
-export type Area = "hallway" | "sitting" | "dog" | "storage";
+export type Area = "hallway" | "sitting" | "dog" | "storage" | "study" | "kitchen" | "aquarium" | "greenhouse" | "music";
+/** Door x of each room, and whether it lies south of the hallway. */
+export const ROOM_DOORS: Record<Exclude<Area, "hallway">, { x: number; south: boolean }> = {
+  study: { x: -8, south: false }, sitting: { x: 0, south: false }, dog: { x: 8, south: false }, storage: { x: 16, south: false },
+  greenhouse: { x: -8, south: true }, kitchen: { x: 0, south: true }, aquarium: { x: 8, south: true }, music: { x: 16, south: true },
+};
 export interface MansionSnapshot {
   area: Area;
   player: { x: number; y: number; z: number; facing: number; action: string | null; clip: string; grounded: boolean };
@@ -17,6 +22,14 @@ export interface MansionSnapshot {
   selected: string | null;
   timeline: { verb: string; phase: string; progress: number; target: string | null } | null;
   render: { calls: number; triangles: number; renderer: string };
+  npcs: { id: string; x: number; z: number; clip: string; area: Area }[];
+  rooms: {
+    carried: string | null; invited: string | null;
+    study: { lines: number; picture: string; pinned: number };
+    aquarium: { dirt: number }; music: { radio: boolean };
+    greenhouse: { tomato: number; carrot: number; basket: number; pots: number[] };
+    kitchen: { plate: string; garden: number };
+  };
 }
 interface MansionSeam {
   snapshot(): MansionSnapshot;
@@ -95,13 +108,13 @@ export async function moveAxis(page: Page, axis: "x" | "z", target: number) {
   } finally { await page.keyboard.up(key); }
 }
 export async function enterRoom(page: Page, area: Exclude<Area, "hallway">) {
-  const center = { sitting: 0, dog: 8, storage: 16 }[area];
-  await moveAxis(page, "x", center);
-  await moveAxis(page, "z", -4.25);
+  const door = ROOM_DOORS[area];
+  await moveAxis(page, "x", door.x);
+  await moveAxis(page, "z", door.south ? 1.25 : -4.25);
   await precondition(page, `player walked through the ${area} doorway`, state => state.area === area);
 }
 export async function leaveRoom(page: Page, center: number) {
-  await moveAxis(page, "z", -4.2);
+  await moveAxis(page, "z", (await snapshot(page)).player.z > 0 ? 1.2 : -4.2);
   await moveAxis(page, "x", center);
   await moveAxis(page, "z", -1.4);
   await precondition(page, "player walked back into the hallway", state => state.area === "hallway");

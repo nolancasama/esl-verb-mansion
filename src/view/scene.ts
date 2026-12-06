@@ -1,75 +1,24 @@
 import * as THREE from 'three';
-import { OBJECTS, ROOMS, type Area, type WorldObject } from '../data/world';
+import { doorZ, HALL, OBJECTS, ROOMS, SIDE_ROOMS, type Area, type WorldObject } from '../data/world';
+import type { RoomState } from '../sim/deeds';
+import { buildFurniture, RoomProps, roomMaterials } from './rooms';
 import { DogRig, HumanRig } from './rigs';
+import { boxGeometry, ballGeometry, ringGeometry, materials, CAMERA_OFFSET, blobGeometry, blobMaterial, RoomBuilder, mesh } from './kit';
 
 export interface ViewSnapshot {
   area: Area;
   player: { x: number; y: number; z: number; facing: number; action: string | null; clip: string; grounded: boolean };
   dog: { area: Area; x: number; z: number; mode: string; following: boolean; clip: string; facing?: number };
   box: { x: number; z: number }; key: { held: boolean }; lockedDoorOpen: boolean;
-  npcs: { id: string; x: number; z: number; facing: number; clip: string }[];
+  npcs: { id: string; x: number; z: number; facing: number; clip: string; area: Area }[];
   selected: string | null;
   nearby?: string | null;
   timeline: { verb: string; phase: string; progress: number; target: string | null } | null;
   time: number;
   props?: { ball: { x: number; y: number; z: number } };
+  rooms: RoomState;
 }
 export interface ViewEvent { type: string; text?: string; verb?: string; area?: string; cue?: string; effect?: string; target?: string }
-
-const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
-const ballGeometry = new THREE.SphereGeometry(1, 10, 8);
-const ringGeometry = new THREE.TorusGeometry(0.17, 0.045, 5, 14);
-const materials = {
-  wall: new THREE.MeshLambertMaterial({ color: 0xf7f4e6 }),
-  trim: new THREE.MeshLambertMaterial({ color: 0x7a8d88 }),
-  wood: new THREE.MeshLambertMaterial({ color: 0xc78a4b }),
-  darkWood: new THREE.MeshLambertMaterial({ color: 0x805c40 }),
-  platform: new THREE.MeshLambertMaterial({ color: 0x657f97 }),
-  top: new THREE.MeshLambertMaterial({ color: 0xb9d0da }),
-  red: new THREE.MeshLambertMaterial({ color: 0xec795d }),
-  green: new THREE.MeshLambertMaterial({ color: 0x6caa6e }),
-  gold: new THREE.MeshBasicMaterial({ color: 0xffca30 }),
-  discovery: new THREE.MeshBasicMaterial({ color: 0x70dcdf }),
-  pink: new THREE.MeshBasicMaterial({ color: 0xff638a, side: THREE.DoubleSide }),
-  blue: new THREE.MeshBasicMaterial({ color: 0x6bd4ed, side: THREE.DoubleSide }),
-  eyes: new THREE.MeshLambertMaterial({ color: 0x222c3a }),
-  white: new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
-};
-/** Slightly turned, elevated view. Movement stays on the world axes, which keeps box pushing and doorways simple. */
-const CAMERA_OFFSET = new THREE.Vector3(-Math.sin(0.36) * Math.cos(0.72), Math.sin(0.72), Math.cos(0.36) * Math.cos(0.72)).multiplyScalar(22);
-const blobGeometry = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
-const blobMaterial = new THREE.MeshBasicMaterial({ color: 0x1c2a33, transparent: true, opacity: 0.22, depthWrite: false });
-type BoxPart = { position: number[]; size: number[] };
-
-/** Static room parts share an instanced draw per material. No per-frame geometry allocation. */
-class RoomBuilder {
-  private batches = new Map<THREE.Material, BoxPart[]>();
-  box(material: THREE.Material, position: number[], size: number[]) {
-    const batch = this.batches.get(material) ?? [];
-    batch.push({ position, size });
-    this.batches.set(material, batch);
-  }
-  finish(group: THREE.Group) {
-    const matrix = new THREE.Matrix4();
-    for (const [material, parts] of this.batches) {
-      const mesh = new THREE.InstancedMesh(boxGeometry, material, parts.length);
-      parts.forEach((part, i) => {
-        matrix.makeScale(part.size[0], part.size[1], part.size[2]).setPosition(part.position[0], part.position[1], part.position[2]);
-        mesh.setMatrixAt(i, matrix);
-      });
-      mesh.castShadow = material !== materials.wall; mesh.receiveShadow = true;
-      group.add(mesh);
-    }
-  }
-}
-
-function mesh(parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material, position: number[], scale: number[]) {
-  const result = new THREE.Mesh(geometry, material);
-  result.position.set(position[0], position[1], position[2]);
-  result.scale.set(scale[0], scale[1], scale[2]);
-  parent.add(result);
-  return result;
-}
 
 const heart = new THREE.Shape();
 heart.moveTo(0, -0.15);
@@ -93,6 +42,7 @@ export class MansionView {
   private groundY = 0;
   private light = new THREE.DirectionalLight(0xfff3dd, 1.9);
   private guests = new Map<string, HumanRig>();
+  private roomProps: RoomProps;
   private dog = new DogRig();
   private box = new THREE.Group();
   private key = new THREE.Group();
@@ -158,8 +108,10 @@ export class MansionView {
     for (const [index, id] of ['npc-a', 'npc-b'].entries()) {
       const rig = new HumanRig(index === 0 ? 0xcd735e : 0x8a78ba, index === 0 ? 0x8a4b2a : 0xd9b35a);
       this.guests.set(id, rig);
-      this.groups.get('sitting')!.add(rig.root);
+      // Guests can be invited along, so they live in the scene rather than in the sitting room.
+      this.scene.add(rig.root);
     }
+    this.roomProps = new RoomProps(this.groups, this.scene, (index, out) => this.player.handWorld(index, out));
     mesh(this.box, boxGeometry, materials.wood, [0, 0.45, 0], [0.9, 0.9, 0.9]);
     for (const x of [-0.30, 0.30]) mesh(this.box, boxGeometry, materials.darkWood, [x, 0.45, 0], [0.045, 0.92, 0.92]);
     this.box.traverse(part => { part.castShadow = true; part.receiveShadow = true; });
@@ -240,25 +192,46 @@ export class MansionView {
     this.scene.add(group);
     const builder = new RoomBuilder();
     builder.box(new THREE.MeshLambertMaterial({ color: room.color }), [room.x, -0.09, room.z], [room.width, 0.18, room.depth]);
+    const wall = area === 'greenhouse' ? roomMaterials.greenWall : materials.wall;
     if (area !== 'hallway') {
-      builder.box(materials.wall, [room.x, 0.9, -10], [7, 1.8, 0.14]);
-      for (const side of [-1, 1]) {
-        builder.box(materials.wall, [room.x + side * 3.5, 0.65, -6.5], [0.14, 1.3, 7]);
-        // The near wall is cut away, leaving the physical doorway readable.
-        builder.box(materials.trim, [room.x + side * 2.18, 0.07, -3], [2.64, 0.14, 0.16]);
-        builder.box(materials.trim, [room.x + side * 0.91, 0.85, -3], [0.12, 1.7, 0.16]);
+      // North rooms: the door wall is nearest the camera and cut low; the far wall is at the back.
+      // South rooms: the door wall is the far wall, full height with a doorway; the near wall is cut low.
+      const south = room.side === 'south', doorLine = doorZ(area), back = south ? room.z + room.depth / 2 : room.z - room.depth / 2;
+      for (const side of [-1, 1]) builder.box(wall, [room.x + side * 3.5, 0.65, room.z], [0.14, 1.3, room.depth]);
+      if (south) {
+        for (const side of [-1, 1]) {
+          builder.box(wall, [room.x + side * 2.175, 0.9, doorLine], [2.65, 1.8, 0.14]);
+          builder.box(materials.trim, [room.x + side * 0.91, 0.85, doorLine + 0.02], [0.12, 1.7, 0.16]);
+        }
+        builder.box(wall, [room.x, 1.7, doorLine], [1.7, 0.2, 0.14]);
+        builder.box(materials.trim, [room.x, 0.07, back], [7, 0.14, 0.16]);
+      } else {
+        builder.box(wall, [room.x, 0.9, back], [7, 1.8, 0.14]);
+        for (const side of [-1, 1]) {
+          builder.box(materials.trim, [room.x + side * 2.18, 0.07, doorLine], [2.64, 0.14, 0.16]);
+          builder.box(materials.trim, [room.x + side * 0.91, 0.85, doorLine], [0.12, 1.7, 0.16]);
+        }
       }
       const leaf = new THREE.Group();
-      leaf.position.set(room.x - 0.85, 0, -3);
+      leaf.position.set(room.x - 0.85, 0, doorLine);
       mesh(leaf, boxGeometry, materials.wood, [0.8, 0.72, 0], [1.6, 1.44, 0.08]);
-      mesh(leaf, ballGeometry, materials.gold, [1.4, 0.7, 0.08], [0.06, 0.06, 0.06]);
+      mesh(leaf, ballGeometry, materials.gold, [1.4, 0.7, south ? -0.08 : 0.08], [0.06, 0.06, 0.06]);
       this.doorLeaves.set(area, leaf);
       this.scene.add(leaf);
     } else {
-      // Full-height wall with three doorways. Each door has a picture sign.
-      const edges = [-3.5, -0.85, 0.85, 7.15, 8.85, 15.15, 16.85, 19.5];
-      for (let i = 0; i < edges.length; i += 2) builder.box(materials.wall, [(edges[i] + edges[i + 1]) / 2, 1.1, -3], [edges[i + 1] - edges[i], 2.2, 0.14]);
-      for (const center of [0, 8, 16]) {
+      // Full-height north wall with a doorway per room, each with a picture sign. The south side is cut low.
+      const north = SIDE_ROOMS.filter(a => ROOMS[a].side === 'north').map(a => ROOMS[a].x).sort((a, b) => a - b);
+      const southDoors = SIDE_ROOMS.filter(a => ROOMS[a].side === 'south').map(a => ROOMS[a].x).sort((a, b) => a - b);
+      const segments = (doors: number[]) => {
+        const edges = [HALL.minX, ...doors.flatMap(x => [x - 0.85, x + 0.85]), HALL.maxX];
+        const out: [number, number][] = [];
+        for (let i = 0; i < edges.length; i += 2) out.push([edges[i], edges[i + 1]]);
+        return out;
+      };
+      for (const [a, b] of segments(north)) builder.box(materials.wall, [(a + b) / 2, 1.1, HALL.minZ], [b - a, 2.2, 0.14]);
+      for (const [a, b] of segments(southDoors)) builder.box(materials.trim, [(a + b) / 2, 0.06, HALL.maxZ], [b - a, 0.12, 0.12]);
+      for (const side of [-1, 1]) builder.box(materials.wall, [side < 0 ? HALL.minX : HALL.maxX, 1.1, room.z], [0.14, 2.2, room.depth]);
+      for (const center of north) {
         builder.box(materials.wall, [center, 1.86, -3], [1.7, 0.68, 0.14]);
         for (const side of [-1, 1]) builder.box(materials.trim, [center + side * 0.9, 0.76, -2.96], [0.1, 1.52, 0.2]);
         builder.box(materials.trim, [center, 1.5, -2.96], [1.9, 0.1, 0.2]);
@@ -271,10 +244,21 @@ export class MansionView {
       for (const [x, y] of [[-0.19, 0.05], [-0.07, 0.13], [0.07, 0.13], [0.19, 0.05]]) sign(materials.darkWood, 8 + x, y, 0.09, 0.1);
       sign(materials.wood, 16, 0, 0.36, 0.36);
       for (const x of [-0.11, 0.11]) builder.box(materials.darkWood, [16 + x, 1.86, -2.86], [0.04, 0.36, 0.02]);
-      builder.box(materials.trim, [8, 0.06, 0], [23, 0.12, 0.12]);
+      // Study: an open notebook and a pencil.
+      sign(roomMaterials.paper, -8.09, 0, 0.17, 0.26); sign(roomMaterials.paper, -7.91, 0, 0.17, 0.26);
+      for (const y of [-0.06, 0, 0.06]) builder.box(roomMaterials.ink, [-7.91, 1.86 + y, -2.86], [0.12, 0.015, 0.02]);
+      builder.box(roomMaterials.yellow, [-7.75, 1.86, -2.86], [0.04, 0.3, 0.02]);
+      // South doors: a picture mat on the hallway floor in front of each.
+      const mat = (material: THREE.Material, x: number, z: number, w: number, d: number, y = 0.012) => builder.box(material, [x, y, -0.55 + z], [w, 0.01, d]);
+      for (const x of southDoors) mat(materials.white, x, 0, 0.9, 0.6, 0.006);
+      mat(roomMaterials.leaf, -8, 0.05, 0.08, 0.3); mat(roomMaterials.leafLight, -8.1, -0.05, 0.16, 0.1); mat(roomMaterials.leafLight, -7.9, 0.05, 0.16, 0.1); mat(roomMaterials.terracotta, -8, 0.2, 0.22, 0.12);
+      mat(roomMaterials.black, 0, 0, 0.3, 0.3); mat(roomMaterials.black, 0.25, 0, 0.22, 0.05); mat(roomMaterials.meal, 0, 0, 0.18, 0.18, 0.018);
+      mat(roomMaterials.water, 8, 0, 0.7, 0.45); mat(roomMaterials.fish, 7.98, 0, 0.22, 0.12, 0.018); mat(roomMaterials.fish, 8.14, 0, 0.06, 0.14, 0.018);
+      mat(roomMaterials.purple, 15.94, 0.08, 0.12, 0.09); mat(roomMaterials.purple, 16.01, -0.04, 0.03, 0.26); mat(roomMaterials.purple, 16.07, -0.15, 0.13, 0.04);
     }
     for (const object of OBJECTS.filter(object => object.area === area)) {
       const { x, z, width: w, depth: d, height: h, kind } = object;
+      if (buildFurniture(builder, object)) continue;
       if (kind === 'chair') {
         builder.box(materials.wood, [x, h - 0.05, z], [w, 0.1, d]);
         builder.box(materials.darkWood, [x, 0.72, z - d / 2 + 0.05], [w, 0.55, 0.1]);
@@ -337,7 +321,7 @@ export class MansionView {
     // Rooms fit whole between the top HUD and the command box; the long hallway scrolls with the player.
     const hallway = snapshot.area === 'hallway';
     this.span += ((hallway ? 13 : 16.4) - this.span) * ease;
-    this.cameraLook.lerp(this.cameraTarget.set(hallway ? THREE.MathUtils.clamp(snapshot.player.x, 1.4, 14.6) : room.x, 0.45, room.z - (hallway ? 0.4 : 0)), ease);
+    this.cameraLook.lerp(this.cameraTarget.set(hallway ? THREE.MathUtils.clamp(snapshot.player.x, HALL.minX + 4.9, HALL.maxX - 4.9) : room.x, 0.45, room.z - (hallway ? 0.4 : 0)), ease);
     this.camera.position.copy(this.cameraLook).add(CAMERA_OFFSET);
     this.light.position.copy(this.cameraLook).add(this.cameraTarget.set(-4, 10, 5));
     this.light.target.position.copy(this.cameraLook);
@@ -351,7 +335,8 @@ export class MansionView {
     const progress = timeline?.progress ?? (p.clip === 'sit' ? 1 : 0);
     this.player.root.position.set(p.x, p.y, p.z);
     this.player.root.rotation.y = p.facing;
-    this.player.pose(snapshot.area === 'sitting' && timeline?.verb === 'play' && timeline.phase !== 'approach' ? 'listen' : p.clip, time, progress);
+    const carrying = snapshot.rooms.carried ?? (p.clip === 'carry-walk' ? 'meal' : null);
+    this.player.pose(snapshot.area === 'sitting' && timeline?.verb === 'play' && timeline.phase !== 'approach' ? 'listen' : p.clip, time, progress, carrying);
     if (timeline && /push|pull/.test(timeline.verb) && timeline.phase !== 'approach') {
       const dx = p.x - snapshot.box.x, dz = p.z - snapshot.box.z;
       const alongX = Math.abs(dx) > Math.abs(dz);
@@ -368,12 +353,15 @@ export class MansionView {
     this.dog.pose(dog.clip, time);
     for (const npc of snapshot.npcs) {
       const rig = this.guests.get(npc.id);
-      if (rig) { rig.root.position.set(npc.x, 0, npc.z); rig.root.rotation.y = npc.facing; rig.pose(npc.clip, time, progress); }
+      if (rig) {
+        rig.root.visible = this.shown(npc.area);
+        rig.root.position.set(npc.x, 0, npc.z); rig.root.rotation.y = npc.facing; rig.pose(npc.clip, time, progress);
+      }
     }
     // Contact shadows. The player's stays on the surface below while in the air.
     if (p.grounded) this.groundY = p.y; else if (p.y < this.groundY) this.groundY = 0;
     this.blobs[0].position.set(p.x, this.groundY + 0.035, p.z);
-    snapshot.npcs.forEach((npc, i) => { this.blobs[i + 1].position.set(npc.x, 0.035, npc.z); this.blobs[i + 1].visible = this.groups.get('sitting')!.visible; });
+    snapshot.npcs.forEach((npc, i) => { this.blobs[i + 1].position.set(npc.x, 0.035, npc.z); this.blobs[i + 1].visible = this.shown(npc.area); });
     this.blobs[3].position.set(dog.x, 0.035, dog.z); this.blobs[3].visible = this.dog.root.visible;
     this.box.position.set(snapshot.box.x, 0, snapshot.box.z);
     this.key.visible = !snapshot.key.held;
@@ -381,13 +369,16 @@ export class MansionView {
     this.door.rotation.y += ((snapshot.lockedDoorOpen ? 1.9 : 0) - this.door.rotation.y) * Math.min(1, dt * 6);
     this.surprise.visible = snapshot.lockedDoorOpen;
     for (const [area, leaf] of this.doorLeaves) {
-      const near = Math.hypot(p.x - ROOMS[area].x, p.z + 3) < 2.5 || Math.hypot(dog.x - ROOMS[area].x, dog.z + 3) < 2;
+      const door = doorZ(area), south = ROOMS[area].side === 'south';
+      const near = Math.hypot(p.x - ROOMS[area].x, p.z - door) < 2.5 || Math.hypot(dog.x - ROOMS[area].x, dog.z - door) < 2
+        || snapshot.npcs.some(npc => Math.hypot(npc.x - ROOMS[area].x, npc.z - door) < 2);
       leaf.visible = hallway || area === snapshot.area;
-      // Cut the leaf low inside a room, like the rest of the near wall.
-      leaf.scale.y = hallway ? 1 : 0.35;
-      leaf.rotation.y += ((near ? -1.65 : 0) - leaf.rotation.y) * Math.min(1, dt * 8);
+      // A door in the wall nearest the camera is cut low, like the rest of that wall. Doors swing into the hallway.
+      leaf.scale.y = hallway === south ? 0.35 : 1;
+      leaf.rotation.y += ((near ? (south ? 1.65 : -1.65) : 0) - leaf.rotation.y) * Math.min(1, dt * 8);
     }
     this.updateProps(snapshot);
+    this.roomProps.update(snapshot);
     this.updateSelection(snapshot);
     this.particleTime += dt;
     this.particles.visible = this.particleTime < 1.6;
@@ -405,6 +396,9 @@ export class MansionView {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** The active area, or the one being left during a camera transition. */
+  private shown(area: Area): boolean { return area === this.area || (this.transition > 0 && area === this.previousArea); }
+
   private updateProps(snapshot: ViewSnapshot) {
     const { player: p, time, timeline } = snapshot;
     const active = timeline && timeline.phase !== 'approach';
@@ -414,11 +408,11 @@ export class MansionView {
     const hearts = active && /love|like/.test(clip);
     this.hearts.forEach((heartMesh, index) => { heartMesh.visible = !!hearts; heartMesh.position.y = index % 2 * 0.25 + Math.sin(time * 4 + index) * 0.08; });
     this.note.visible = !!active && /sing|dance|listen/.test(clip);
-    this.sweat.visible = !!active && /strain|lift|get-failed|stretch|fly/.test(clip);
+    this.sweat.visible = !!active && /strain|^lift$|get-failed|stretch|fly/.test(clip);
     this.dots.visible = !!active && /talk|join/.test(clip);
     this.food.visible = !!active && clip === 'feed';
     this.foodStream.visible = !!active && clip === 'feed' && timeline?.phase === 'contact';
-    this.book.visible = !!active && /read|study/.test(clip);
+    this.book.visible = !!active && /^(read|study)$/.test(clip);
     const sin = Math.sin(p.facing), cos = Math.cos(p.facing);
     this.food.position.set(p.x + sin * 0.42, p.y + 0.95, p.z + cos * 0.42);
     this.food.rotation.set(0, p.facing, timeline?.phase === 'contact' ? -0.7 : 0);
@@ -461,7 +455,7 @@ export class MansionView {
       else if (id === 'dog') { proxy.position.set(snapshot.dog.x, 0.3, snapshot.dog.z); proxy.userData.area = snapshot.dog.area; }
       else {
         const npc = snapshot.npcs.find(npc => npc.id === id);
-        if (npc) proxy.position.set(npc.x, 0.75, npc.z);
+        if (npc) { proxy.position.set(npc.x, 0.75, npc.z); proxy.userData.area = npc.area; }
       }
       proxy.updateMatrixWorld();
       if (id === (snapshot.timeline?.target ?? snapshot.selected ?? snapshot.nearby)) {

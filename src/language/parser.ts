@@ -65,6 +65,8 @@ export function parseCommand(input: string): ParseResult {
     if (nounResult.match) { noun = nounResult.match.id; i++; continue; }
     return { kind: "unknown", word: words[i] };
   }
+  // "turn the radio on": the particle may come after the object.
+  if (verb === "turn" && (words.includes("on") || words.includes("off"))) verb = words.includes("on") ? "turn on" : "turn off";
   if (verb) return { kind: "command", verb, ...(noun ? { noun } : {}), ...(corrected ? { corrected } : {}) };
   if (noun) return { kind: "noun-only", noun };
   return { kind: "empty" };

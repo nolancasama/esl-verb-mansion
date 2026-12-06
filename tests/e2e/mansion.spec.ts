@@ -1,11 +1,11 @@
-import { test, expect, boot, command, enterRoom, idle, leaveRoom, moveAxis, precondition, snapshot, solveKey } from "../mansion-harness";
+import { test, expect, boot, command, enterRoom, idle, leaveRoom, moveAxis, precondition, ROOM_DOORS, snapshot, solveKey } from "../mansion-harness";
 
 test("walk through every doorway and back using only the keyboard", async ({ page }) => {
   await boot(page);
-  for (const area of ["sitting", "dog", "storage"] as const) {
+  for (const area of ["sitting", "dog", "storage", "music", "aquarium", "kitchen", "greenhouse", "study"] as const) {
     await enterRoom(page, area);
     expect((await snapshot(page)).area).toBe(area);
-    await leaveRoom(page, { sitting: 0, dog: 8, storage: 16 }[area]);
+    await leaveRoom(page, ROOM_DOORS[area].x);
   }
   await moveAxis(page, "x", 0);
   expect((await snapshot(page)).area).toBe("hallway");

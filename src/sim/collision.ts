@@ -12,7 +12,7 @@ export function surfaceAt(x: number, z: number, objects: readonly WorldObject[],
   return h;
 }
 export function clearAt(x: number, z: number, y: number, objects: readonly WorldObject[], ignore?: string, radius: number = PHYSICS.radius): boolean {
-  return insideFloor(x, z, radius) && !objects.some(o => o.id !== ignore && !['dog', 'key', 'ball', 'rug', 'door'].includes(o.kind) && o.height > y + .08 && overlaps(x, z, radius, o));
+  return insideFloor(x, z, radius) && !objects.some(o => o.id !== ignore && o.solid !== false && !['dog', 'key', 'ball', 'rug', 'door'].includes(o.kind) && o.height > y + .08 && overlaps(x, z, radius, o));
 }
 /** A small A* grid supplies approach paths around furniture, entirely within the current area. */
 export function approachPath(start: Point, goal: Point, y: number, objects: readonly WorldObject[], area: string, areaOf: (x: number, z: number) => string, ignore?: string): Point[] | null {

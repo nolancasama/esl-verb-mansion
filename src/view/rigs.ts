@@ -87,6 +87,13 @@ export class HumanRig {
     segment(this.arms[index][1], this.elbow, this.hand, 0.085);
   }
 
+  /** World position of a hand (0 left, 1 right) after the last pose. */
+  handWorld(index: number, out: THREE.Vector3): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    const hand = index ? this.rightHand : this.leftHand;
+    return this.body.localToWorld(out.set(hand[0], hand[1], hand[2]));
+  }
+
   worldHands(left: THREE.Vector3, right: THREE.Vector3, straight = false) {
     this.root.updateMatrixWorld(true);
     this.hand.copy(left);
@@ -97,12 +104,15 @@ export class HumanRig {
     this.arm(1, this.hand.x, this.hand.y, this.hand.z, straight);
   }
 
-  pose(clip: string, time: number, progress: number) {
+  pose(clip: string, time: number, progress: number, carrying: string | null = null) {
     const wave = Math.sin(time * 9);
     const gait = Math.sin(time * 11);
     let pelvis = 0.76, lean = 0, twist = 0;
     let left = [-0.29, -0.07, 0], right = [0.29, -0.07, 0];
     let stride = 0, crouch = false, sitting = false;
+    // Seated deeds: at a desk, a piano, a table, or on the bench.
+    const seated = /^(desk-|piano|eat-seat|drink-seat|watch)/.test(clip);
+    if (seated) { sitting = true; pelvis = 0.5; }
     if (/walk|run|jog|approach|fetch/.test(clip)) {
       stride = gait * (clip === 'run' ? 0.32 : 0.2);
       left[2] = -stride; right[2] = stride;
@@ -153,17 +163,66 @@ export class HumanRig {
       case 'shrug': left = [-0.42, 0.22, 0.2]; right = [0.42, 0.22, 0.2]; twist = Math.sin(time * 4) * 0.12; break;
       case 'shake': left = [-0.2, 0.25, 0.4]; right = [0.2, 0.25, 0.4]; twist = Math.sin(time * 12) * 0.3; break;
       case 'turn': twist = progress * Math.PI * 2; break;
+      // Study
+      case 'desk-write': lean = 0.3; right = [0.1 + Math.sin(time * 7) * 0.06, 0.27 + Math.sin(time * 13) * 0.02, 0.46]; left = [-0.18, 0.26, 0.42]; break;
+      case 'desk-draw': lean = 0.3; right = [0.04 + Math.cos(time * 6) * 0.09, 0.27, 0.47 + Math.sin(time * 6) * 0.05]; left = [-0.2, 0.26, 0.4]; break;
+      case 'desk-study': lean = 0.36; left = [-0.2, 0.3, 0.42]; right = [0.14 + Math.sin(time * 5) * 0.04, 0.27, 0.44]; twist = Math.sin(time * 1.5) * 0.12; break;
+      case 'read-book': lean = 0.1; left = [-0.15, 0.3, 0.36]; right = [0.15 - Math.max(0, Math.sin(time * 3)) * 0.26, 0.32 + Math.max(0, Math.sin(time * 3)) * 0.06, 0.38]; break;
+      // Aquarium
+      case 'peer': pelvis = 0.7; lean = 0.5; left = [-0.18, -0.12, 0.26]; right = [0.18, -0.12, 0.26]; twist = Math.sin(time * 2) * 0.15; break;
+      case 'watch': lean = 0.12; left = [-0.16, -0.02, 0.3]; right = [0.16, -0.02, 0.3]; twist = Math.sin(time * 0.8) * 0.3; break;
+      case 'feed-fish': lean = 0.15; right = [0.15, 0.48 + Math.sin(time * 14) * 0.03, 0.46]; left = [-0.26, 0.04, 0.1]; break;
+      case 'wipe': lean = 0.1; right = [0.12 + Math.cos(time * 7) * 0.12, 0.36 + Math.sin(time * 7) * 0.12, 0.5]; left = [-0.3, -0.04, 0.05]; break;
+      case 'net': {
+        const y = progress < 0.45 ? 0.5 - Math.sin(progress / 0.45 * Math.PI) * 0.12 : progress < 0.75 ? 0.62 : 0.48;
+        lean = progress < 0.45 ? 0.2 : 0; left = [-0.08, y, 0.38]; right = [0.1, y + 0.06, 0.44]; twist = progress > 0.45 && progress < 0.75 ? -0.35 : 0; break;
+      }
+      // Greenhouse
+      case 'water': lean = 0.2; right = [0.18, 0.26, 0.46]; left = [-0.1, 0.22, 0.4]; break;
+      case 'plant': crouch = true; pelvis = 0.4; lean = 0.45; left = [-0.12, -0.05 + Math.abs(Math.sin(time * 6)) * 0.08, 0.45]; right = [0.12, -0.05 + Math.abs(Math.cos(time * 6)) * 0.08, 0.45]; break;
+      case 'snip': lean = 0.12; right = [0.1, 0.38 + Math.sin(time * 16) * 0.02, 0.5]; left = [-0.2, 0.48, 0.45]; break;
+      case 'pick': { const pull = progress > 0.45 ? 1 : 0; lean = 0.12; right = [0.16, 0.3 - pull * 0.15, 0.55 - pull * 0.25]; left = [-0.24, 0.1, 0.25]; break; }
+      case 'pull-carrot': crouch = true; pelvis = 0.45; lean = progress < 0.45 ? 0.55 : 0.25; left = [-0.08, progress < 0.45 ? -0.12 : 0.15, 0.4]; right = [0.08, progress < 0.45 ? -0.12 : 0.15, 0.42]; break;
+      case 'lift-basket': { const up = Math.min(1, progress * 1.6); crouch = up < 0.6; pelvis = 0.5 + up * 0.26; lean = 0.4 * (1 - up); left = [-0.2, -0.1 + up * 0.15, 0.35]; right = [0.2, -0.1 + up * 0.15, 0.35]; break; }
+      case 'put': lean = 0.3; left = [-0.18, 0.02, 0.46]; right = [0.18, 0.02, 0.46]; break;
+      // Music room
+      case 'press': lean = 0.25; right = [0.12, 0.18, 0.48 + Math.max(0, Math.sin(progress * Math.PI * 3)) * 0.05]; break;
+      case 'listen-music': left = [-0.12, 0.25, 0.2]; twist = Math.sin(time * 2) * 0.2; lean = Math.sin(time * 4) * 0.06; pelvis += Math.abs(Math.sin(time * 4)) * 0.02; break;
+      case 'dance-big': {
+        left = [-0.55, 0.7 + wave * 0.15, 0]; right = [0.55, 0.7 - wave * 0.15, 0]; stride = gait * 0.25; pelvis += Math.abs(Math.sin(time * 7)) * 0.15;
+        twist = progress > 0.35 && progress < 0.65 ? (progress - 0.35) / 0.3 * Math.PI * 2 : Math.sin(time * 6) * 0.3; break;
+      }
+      case 'piano': lean = 0.15; left = [-0.2 + Math.sin(time * 9) * 0.05, 0.28 + Math.abs(Math.sin(time * 11)) * 0.03, 0.42]; right = [0.2 + Math.cos(time * 8) * 0.05, 0.28 + Math.abs(Math.sin(time * 12)) * 0.03, 0.42]; twist = Math.sin(time * 2) * 0.08; break;
+      case 'guitar': left = [-0.42, 0.26, 0.26]; right = [0.1, 0.12 + Math.sin(time * 14) * 0.06, 0.2]; twist = Math.sin(time * 3) * 0.1; pelvis += Math.abs(Math.sin(time * 5)) * 0.03; break;
+      case 'drum': lean = 0.15; left = [-0.18, 0.12 + Math.max(0, Math.sin(time * 12)) * 0.16, 0.4]; right = [0.18, 0.12 + Math.max(0, -Math.sin(time * 12)) * 0.16, 0.4]; break;
+      // Kitchen
+      case 'wash': lean = 0.3; left = [-0.12 + wave * 0.1, 0.1, 0.42]; right = [0.12 - wave * 0.1, 0.1, 0.42]; break;
+      case 'chop': lean = 0.3; right = [0.12, 0.16 + Math.max(0, Math.sin(time * 14)) * 0.18, 0.45]; left = [-0.15, 0.13, 0.42]; break;
+      case 'stir': lean = 0.25; right = [0.05 + Math.cos(time * 7) * 0.1, 0.2, 0.45 + Math.sin(time * 7) * 0.08]; left = [-0.18, 0.15, 0.4]; break;
+      case 'cook': lean = 0.2; right = [0.12 + Math.sin(time * 5) * 0.08, 0.16, 0.45]; left = [-0.2, 0.13 + Math.sin(time * 9) * 0.03, 0.4]; break;
+      case 'eat-seat': lean = 0.15; right = [0.05, 0.26 + (Math.sin(time * 4) * 0.5 + 0.5) * 0.3, 0.38 - (Math.sin(time * 4) * 0.5 + 0.5) * 0.15]; left = [-0.16, 0.26, 0.38]; break;
+      case 'drink-seat': lean = progress > 0.4 && progress < 0.8 ? -0.18 : 0.05; right = progress > 0.3 && progress < 0.85 ? [0.04, 0.52, 0.2] : [0.12, 0.28, 0.4]; left = [-0.2, 0.26, 0.4]; break;
+      case 'show': left = [-0.13, 0.46, 0.45]; right = [0.13, 0.46, 0.45]; lean = 0.05; break;
+      case 'serve': lean = 0.15; left = [-0.16, 0.2, 0.5]; right = [0.16, 0.2, 0.5]; break;
+      // Guests
+      case 'examine': lean = 0.35; left = [-0.1, 0.3, 0.3]; right = [0.1, 0.3, 0.3]; twist = Math.sin(time * 3) * 0.1; break;
+      case 'clap': { const open = Math.abs(Math.sin(time * 10)) * 0.1; left = [-0.05 - open, 0.3, 0.3]; right = [0.05 + open, 0.3, 0.3]; break; }
+    }
+    // Carrying something while standing or walking: both hands in front.
+    if (carrying && /^(idle|walk|carry-walk)$/.test(clip)) {
+      const high = carrying === 'picture';
+      left = [-0.17, high ? 0.3 : 0.06, 0.36]; right = [0.17, high ? 0.3 : 0.06, 0.36];
     }
     // Ease between poses; cyclic motion stays lively because the rate is high.
     const ease = 1 - Math.exp(-Math.min(0.1, Math.max(0, time - this.lastTime)) * 16);
     this.lastTime = time;
     this.pelvis += (pelvis - this.pelvis) * ease; pelvis = this.pelvis;
     this.lean += (lean - this.lean) * ease; lean = this.lean;
-    this.twist = clip === 'turn' || Math.abs(this.twist) > Math.PI ? twist : this.twist + (twist - this.twist) * ease; twist = this.twist;
+    this.twist = clip === 'turn' || clip === 'dance-big' || Math.abs(this.twist) > Math.PI ? twist : this.twist + (twist - this.twist) * ease; twist = this.twist;
     for (let i = 0; i < 3; i++) { this.leftHand[i] += (left[i] - this.leftHand[i]) * ease; this.rightHand[i] += (right[i] - this.rightHand[i]) * ease; }
     left = this.leftHand; right = this.rightHand;
     this.body.position.y = pelvis;
-    const seat = sitting && clip === 'sit' ? -0.2 : 0;
+    const seat = sitting && clip === 'sit' ? -0.2 : seated ? -0.05 : 0;
     this.body.position.z = seat;
     this.body.rotation.set(lean, twist, 0);
     this.arm(0, left[0], left[1], left[2]);
@@ -173,7 +232,8 @@ export class HumanRig {
       this.hip.set(side * 0.11, pelvis, seat);
       this.foot.set(side * 0.13, 0.08, (i === 0 ? stride : -stride) + (clip === 'sit-floor' ? 0.62 : sitting ? 0.24 : 0));
       this.knee.addVectors(this.hip, this.foot).multiplyScalar(0.5);
-      if (clip === 'sit' && sitting) this.knee.set(this.hip.x, pelvis - 0.02, 0.24);
+      if (seated) { this.knee.set(this.hip.x, pelvis - 0.02, 0.3); this.foot.z = 0.36; }
+      else if (clip === 'sit' && sitting) this.knee.set(this.hip.x, pelvis - 0.02, 0.24);
       else if (clip === 'sit-floor') this.knee.y += 0.12;
       else this.knee.z += crouch ? 0.27 : 0.04;
       segment(this.legs[i][0], this.hip, this.knee, 0.13);
@@ -208,9 +268,9 @@ export class DogRig {
   }
   pose(clip: string, time: number) {
     this.body.rotation.set(0, clip === 'spin' ? time * 5 : 0, 0);
-    this.body.position.y = clip === 'sit' ? -0.06 : 0;
-    this.head.rotation.set(clip === 'eat' ? 0.8 : 0, 0, /talk|tilt|bark/.test(clip) ? Math.sin(time * 3) * 0.4 : 0);
-    this.tail.rotation.y = Math.sin(time * (/wag|happy|fetch|follow|walk/.test(clip) ? 15 : 5)) * 0.65;
+    this.body.position.y = clip === 'sit' || clip === 'watch' ? -0.06 : clip === 'dance' ? Math.abs(Math.sin(time * 6)) * 0.06 : 0;
+    this.head.rotation.set(clip === 'eat' ? 0.8 : clip === 'watch' ? Math.sin(time * 1.3) * 0.15 : clip === 'dance' ? Math.sin(time * 6) * 0.2 : 0, clip === 'watch' ? Math.sin(time * 0.9) * 0.45 : 0, /talk|tilt|bark/.test(clip) ? Math.sin(time * 3) * 0.4 : 0);
+    this.tail.rotation.y = Math.sin(time * (/wag|happy|fetch|follow|walk|dance/.test(clip) ? 15 : 5)) * 0.65;
     for (let i = 0; i < this.legs.length; i++) this.legs[i].rotation.x = /walk|follow|fetch|run/.test(clip) ? Math.sin(time * 13 + i * Math.PI) * 0.48 : 0;
   }
 }

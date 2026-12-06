@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { VERBS } from '../language/vocab';
-import { HIDDEN, insideFloor, NORMAL, OBJECTS, PHYSICS, type Area } from '../data/world';
+import { HIDDEN, insideFloor, NORMAL, OBJECTS, PHYSICS, ROOMS, type Area } from '../data/world';
 import { clearAt, distance } from './collision';
 import { GENERIC_LINES, TEXT } from '../data/remarks';
 import { Mansion, type Snapshot } from './simulation';
 
 const tick = PHYSICS.tick;
 const areas: Area[] = ['hallway', 'sitting', 'dog', 'storage'];
-const starts: Record<Area, [number, number]> = { hallway: [18.5, -1.4], sitting: [0, -5.1], dog: [8, -5.1], storage: [14.4, -4.25] };
+const starts: Record<Area, [number, number]> = {
+  hallway: [18.5, -1.4], sitting: [0, -5.1], dog: [8, -5.1], storage: [14.4, -4.25],
+  study: [-8, -5.1], greenhouse: [-8, 1.9], kitchen: [0, 1.9], aquarium: [8, 1.9], music: [16, 1.9],
+};
 const place = (sim: Mansion, area: Area) => sim.place(area, ...starts[area]);
 function command(sim: Mansion, text: string): Snapshot {
   expect(sim.snapshot().timeline, `precondition: idle before ${text}`).toBeNull();
@@ -36,12 +39,12 @@ function walkAxis(sim: Mansion, axis: 'x' | 'z', target: number, observe?: Obser
   expect(Math.abs(sim.snapshot().player[axis] - target), `player can walk to ${axis}=${target}; state=${JSON.stringify(sim.snapshot())}`).toBeLessThan(.065);
 }
 function enter(sim: Mansion, area: Exclude<Area, 'hallway'>, observe?: Observe) {
-  walkAxis(sim, 'x', { sitting: 0, dog: 8, storage: 16 }[area], observe);
-  walkAxis(sim, 'z', -5.1, observe);
+  walkAxis(sim, 'x', ROOMS[area].x, observe);
+  walkAxis(sim, 'z', ROOMS[area].side === 'south' ? 1.9 : -5.1, observe);
   expect(sim.snapshot().area).toBe(area);
 }
 function leave(sim: Mansion, center: number, observe?: Observe) {
-  walkAxis(sim, 'z', -4.1, observe);
+  walkAxis(sim, 'z', sim.snapshot().player.z > 0 ? 1.1 : -4.1, observe);
   walkAxis(sim, 'x', center, observe);
   walkAxis(sim, 'z', -1.4, observe);
   expect(sim.snapshot().area).toBe('hallway');
@@ -82,7 +85,7 @@ describe('headless fixed-step world and discovery pipeline', () => {
     for (let i = 0; i < 60; i++) b.step(tick);
     expect(a.snapshot()).toEqual(b.snapshot());
     expect(a.snapshot().player.x).toBeCloseTo(PHYSICS.speed, 6);
-    expect(Object.values(NORMAL).flat()).toHaveLength(14);
+    expect(Object.values(NORMAL).flat()).toHaveLength(37);
   });
 
   it.each(NORMAL.sitting)('discovers sitting-room %s through submitted text', verb => {

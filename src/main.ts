@@ -64,6 +64,7 @@ function frame(now: number): void {
   const snapshot = mansion.snapshot();
   view?.update(snapshot, dt);
   ui.update(snapshot, view ? position => view!.project(position) : undefined);
+  audio.music(snapshot.rooms.music.radio, snapshot.area);
   requestAnimationFrame(frame);
 }
 const testMode = new URLSearchParams(location.search).get('test') === '1';

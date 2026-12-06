@@ -78,3 +78,21 @@ The user's plan was accepted as the base (see `SPEC.md`). These points were adde
 - **Every known verb has its own lines and a gesture.** Generic "can't do that" lines made experimenting dull. Walking interrupts a gesture.
 - **speak = talk, see = look** count as the same deed, so a correct synonym is not punished.
 - **Hallway camera follows the player**; door signs are pictures, so they don't give words away.
+
+## 2026-12-07 - Room expansion (five rooms)
+- **Rooms now, play-test later.** The user chose to add rooms before the planned play-test. The play-test now covers all eight.
+- **Layout: both sides of one hallway.** Study goes west on the north side, and four rooms go on the south side, all with door centres
+  at x -8/0/8/16. The camera still always looks north. A south room's far wall holds the door, and its near wall is cut low.
+  Rejected: a second floor or second hallway. Both need stairs or a camera rework, and make walking between rooms longer.
+- **New rooms are data ("deeds"); the old rooms are unchanged.** Room geometry, doors and bounds became generic. The original rooms keep
+  their tested hand-written logic. Rejected: rewriting all rooms in one go, because it risked the working ones for no player gain.
+- **One carry pattern for the hidden verbs.** Typing the hidden verb at the item picks it up. Credit comes at the meaningful moment
+  (showing the picture to a person, the basket arriving in the kitchen, serving the meal), not at pickup. Carry/get/hold/grab/lift
+  pick up without credit, so "carry" stays hidden.
+  Rejected: a general inventory, because inventory UI is out of scope.
+- **invite counts when the guest arrives** in the music room, not when asked. While the guest is away, join/listen in the sitting
+  room are refused, so the rooms stay consistent.
+- **"turn on/off" are phrasal verbs.** "turn the radio on" is normalised to the same deed.
+- **Hidden verbs:** show (study), catch (aquarium), carry (greenhouse), invite (music), serve (kitchen).
+  Each needs an action rather than one word, as hidden verbs did before.
+- **Study bookshelf on the back wall facing the camera**, and reading faces the room. On the side wall the books could not be seen.
