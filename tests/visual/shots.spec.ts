@@ -11,6 +11,8 @@ async function save(page: Page, name: string) {
   await writeFile(resolve("shots", `${name}.json`), JSON.stringify(state, null, 2) + "\n");
 }
 async function captureAction(page: Page, name: string, text: string, clip = text.split(" ")[0]) {
+  // Let a frame apply any released movement key first: fast-forwarding with a stale walk vector runs into a wall.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   // Let older remarks and discovery cards expire so each picture shows one action.
   await page.evaluate(() => window.__mansion.step?.(6));
   await startCommand(page, text);

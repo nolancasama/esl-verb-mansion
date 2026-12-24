@@ -28,7 +28,7 @@ export const ACTIONS: Readonly<Record<string, ActionDefinition>> = {
 };
 
 /** Verbs that mean the same deed here, so both words earn the same response. */
-export const ALIASES: Readonly<Record<string, string>> = { speak: 'talk', see: 'look' };
+export const ALIASES: Readonly<Record<string, string>> = { speak: 'talk', see: 'look', count: 'look', check: 'look' };
 /**
  * Body language for a known verb that has nothing suitable to act on. The remark supplies the joke.
  * `fun` marks harmless deeds that really happen; everything else counts as an impossible request.

@@ -1,8 +1,9 @@
 import { lookupVerb } from '../language/lookup';
 import { NOUNS, verbById } from '../language/vocab';
-import { nounLabel, OBJECTS, ROOMS, type Area } from '../data/world';
+import { LABELS_JA, nounLabel, OBJECTS, ROOMS, type Area } from '../data/world';
 import type { Snapshot, SimEvent } from '../sim/simulation';
 import type { MansionAudio } from '../audio/audio';
+import { InvestigationUI, type InvestigationHooks } from './investigation';
 import './style.css';
 
 /** Collection order: the original three rooms, then the newer ones, then the hallway. */
@@ -30,20 +31,24 @@ export class MansionUI {
   private bubbleTarget = 'player';
   private remarkUntil = 0;
   private counterSignature = '';
+  private readonly bigKey: HTMLElement;
+  readonly investigation: InvestigationUI;
 
-  constructor(host: HTMLElement, audio: MansionAudio, submit: (command: string) => void, clearMovement: () => void) {
+  constructor(host: HTMLElement, audio: MansionAudio, submit: (command: string) => void, clearMovement: () => void, hooks: InvestigationHooks) {
     const root = document.createElement('div');
     root.className = 'mansion-ui';
     root.innerHTML = `
       <header class="topbar"><div class="room-tag"><span class="house-mark" aria-hidden="true">⌂</span><span id="room-name"></span></div>
-        <div class="hud-right"><span id="key-icon" aria-label="かぎをもっている" hidden>⚿ かぎ</span><span id="discovery-counter" data-testid="counter"></span>
+        <div class="hud-right"><span id="key-icon" aria-label="かぎをもっている" hidden>⚿ かぎ</span><span id="bigkey-icon" data-testid="bigkey-icon" aria-label="大きなかぎをもっている" hidden>🗝 <ruby>大<rt>おお</rt></ruby>きなかぎ</span><span id="discovery-counter" data-testid="counter"></span>
           <button type="button" id="collection-toggle" data-testid="collection-button" aria-expanded="false" aria-controls="collection-panel">みつけたことば</button>
+          <button type="button" id="journal-toggle" data-testid="journal-button" aria-expanded="false" aria-controls="journal-panel">📓 てちょう</button>
           <button type="button" id="dictionary-toggle" data-testid="dictionary-button" aria-expanded="false" aria-controls="dictionary-panel">じしょ</button>
           <button type="button" id="sound-toggle" data-testid="sound-button" aria-pressed="true">音：オン</button></div></header>
       <aside id="collection-panel" data-testid="collection-panel" class="panel" aria-label="みつけたことば" hidden><h2>みつけたことば</h2><div id="collection-content"></div><button type="button" class="panel-close">とじる</button></aside>
+      <aside id="journal-panel" data-testid="journal-panel" class="panel" aria-label="てちょう" hidden><h2>📓 てちょう</h2><div id="journal-content"></div><button type="button" class="panel-close">とじる</button></aside>
       <aside id="dictionary-panel" class="panel" aria-label="じしょ" hidden><h2>じしょ</h2><label for="dictionary-input">日本語のことばをひとつ</label><input id="dictionary-input" data-testid="dictionary-input" placeholder="日本語でしらべる" autocomplete="off"><div id="dictionary-results" data-testid="dictionary-results" aria-live="polite"></div><button type="button" class="panel-close">とじる</button></aside>
       <div id="discovery-toast" role="status" hidden></div><div id="speech-bubble" class="speech-bubble" hidden></div><div id="target-label" hidden></div>
-      <div class="bottom-ui"><p id="first-hint" data-testid="first-hint">やじるし・WASDであるこう。Enterでことばを入れてみよう。</p><p id="remark" role="status" aria-live="polite"></p>
+      <div class="bottom-ui"><p id="first-hint" data-testid="first-hint">げんかんの ドアが あかない……。やじるし・WASDで あるこう。Enterで ことばを 入れてみよう。</p><p id="remark" role="status" aria-live="polite"></p>
         <form id="command-form"><label for="command-input" class="sr-only"><ruby>英語<rt>えいご</rt></ruby>を入力</label><span class="enter-mark" aria-hidden="true">↵</span><input id="command-input" data-testid="command-input" placeholder="えいごを入れて Enter" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80"><button type="submit" aria-label="ことばを送る">↵</button></form></div>`;
     host.append(root);
     this.root = root;
@@ -57,6 +62,8 @@ export class MansionUI {
     this.bubble = root.querySelector('#speech-bubble')!;
     this.hint = root.querySelector('#first-hint')!;
     this.targetLabel = root.querySelector('#target-label')!;
+    this.bigKey = root.querySelector('#bigkey-icon')!;
+    this.investigation = new InvestigationUI(root, audio, hooks);
     root.querySelector('#command-form')!.addEventListener('submit', event => {
       event.preventDefault();
       if (this.composing) return;
@@ -84,14 +91,19 @@ export class MansionUI {
     const dictionaryButton = root.querySelector<HTMLButtonElement>('#dictionary-toggle')!;
     const collectionPanel = root.querySelector<HTMLElement>('#collection-panel')!;
     const dictionaryPanel = root.querySelector<HTMLElement>('#dictionary-panel')!;
+    const journalButton = root.querySelector<HTMLButtonElement>('#journal-toggle')!;
+    const journalPanel = root.querySelector<HTMLElement>('#journal-panel')!;
     const setPanel = (which: HTMLElement, open: boolean) => {
       collectionPanel.hidden = which !== collectionPanel || !open;
       dictionaryPanel.hidden = which !== dictionaryPanel || !open;
+      journalPanel.hidden = which !== journalPanel || !open;
       collectionButton.setAttribute('aria-expanded', String(!collectionPanel.hidden));
       dictionaryButton.setAttribute('aria-expanded', String(!dictionaryPanel.hidden));
+      journalButton.setAttribute('aria-expanded', String(!journalPanel.hidden));
       clearMovement();
     };
     collectionButton.addEventListener('click', () => setPanel(collectionPanel, Boolean(collectionPanel.hidden)));
+    journalButton.addEventListener('click', () => setPanel(journalPanel, Boolean(journalPanel.hidden)));
     dictionaryButton.addEventListener('click', () => {
       setPanel(dictionaryPanel, Boolean(dictionaryPanel.hidden));
       if (!dictionaryPanel.hidden) root.querySelector<HTMLInputElement>('#dictionary-input')!.focus();
@@ -143,16 +155,19 @@ export class MansionUI {
       this.counter.innerHTML = count ? `発見した<ruby>動詞<rt>どうし</rt></ruby>：${count.found} / ${count.total}` : '';
     }
     this.key.hidden = !snapshot.key.held;
+    this.bigKey.hidden = !snapshot.rooms.puzzle.bigKey;
+    this.investigation.update(snapshot);
+    const inspecting = !!snapshot.inspect;
     const targetId = snapshot.selected ?? snapshot.nearby;
     const target = OBJECTS.find(object => object.id === targetId);
     const guest = snapshot.npcs.find(npc => npc.id === target?.id);
     const targetArea = target?.kind === 'dog' ? snapshot.dog.area : guest ? guest.area : target?.area;
-    this.targetLabel.hidden = !project || !target || !!snapshot.timeline || snapshot.player.clip === 'sit' || !this.bubble.hidden || targetArea !== snapshot.area || (target.id === 'key' && snapshot.key.held);
+    this.targetLabel.hidden = !project || !target || !!snapshot.timeline || inspecting || snapshot.player.clip === 'sit' || !this.bubble.hidden || targetArea !== snapshot.area || (target.id === 'key' && snapshot.key.held);
     if (!this.targetLabel.hidden && target && project) {
       const dynamic = target.id === 'box' ? snapshot.box : target.id === 'dog' ? snapshot.dog : snapshot.npcs.find(npc => npc.id === target.id) ?? target;
       const screen = project({ x: dynamic.x, y: target.height + .24, z: dynamic.z });
       this.targetLabel.hidden = screen.visible === false;
-      this.targetLabel.textContent = `${NOUNS.find(noun => noun.id === target.kind)?.ja ?? ''} / ${nounLabel(target.kind)}`;
+      this.targetLabel.textContent = `${NOUNS.find(noun => noun.id === target.kind)?.ja ?? LABELS_JA[target.kind] ?? ''} / ${nounLabel(target.kind)}`;
       this.targetLabel.style.left = `${screen.x}px`;
       this.targetLabel.style.top = `${screen.y}px`;
     }
@@ -186,7 +201,7 @@ export class MansionUI {
       if (!foundAny) this.collection.textContent = 'みつけたことばが、ここにふえるよ。';
     }
     if (snapshot.time > this.toastUntil) this.toast.hidden = true;
-    if (snapshot.time > this.bubbleUntil) this.bubble.hidden = true;
+    if (snapshot.time > this.bubbleUntil || inspecting) this.bubble.hidden = true;
     if (!this.bubble.hidden && project) {
       let position = { x: snapshot.player.x, y: snapshot.player.y + 1.9, z: snapshot.player.z };
       if (this.bubbleTarget === 'dog') position = { x: snapshot.dog.x, y: 1, z: snapshot.dog.z };
@@ -201,6 +216,7 @@ export class MansionUI {
   }
 
   handleEvent(event: SimEvent, time: number): void {
+    this.investigation.handleEvent(event, time);
     if (event.type === 'discovery' || event.type === 'hidden') {
       this.toast.textContent = `${event.type === 'hidden' ? '★ ' : ''}${event.verb ?? ''}`;
       this.toast.classList.toggle('gold', event.type === 'hidden');

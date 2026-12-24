@@ -1,4 +1,5 @@
 import type { Area, WorldObject } from '../data/world';
+import { LOCKS, READABLE_KINDS } from '../data/puzzles';
 
 /**
  * Deeds: data for the verbs of the newer rooms. A deed names the verb, the room, the kinds of thing it acts on,
@@ -17,6 +18,17 @@ export interface RoomState {
   greenhouse: { tomato: number; carrot: number; trimmed: boolean; trimmedAt: number; pots: number[]; growPot: number; growAt: number; basket: number; basketHome: boolean; wateredAt: number; watered: string; regrowAt: number };
   music: { radio: boolean };
   kitchen: { veg: 'whole' | 'washed' | 'cut'; bowl: 'empty' | 'mixed'; bowlVeg: boolean; plate: 'clean' | 'cooked' | 'dirty' | 'carried'; juice: number; garden: number; mealGarden: boolean; fridgeAt: number };
+  /** Investigation progress. Nothing here is ever taken away again, so a solved puzzle stays solved. */
+  puzzle: {
+    /** Documents read at least once, in order: the journal. */
+    read: string[];
+    /** Things seen with one's own eyes that the journal keeps (the numbers in the tank). */
+    clues: string[];
+    /** Combination locks that are open. */
+    opened: string[];
+    bigKey: boolean;
+    escaped: boolean;
+  };
 }
 export const initialRooms = (): RoomState => ({
   carried: null, carriedVia: null, invited: null,
@@ -25,6 +37,7 @@ export const initialRooms = (): RoomState => ({
   greenhouse: { tomato: 3, carrot: 3, trimmed: false, trimmedAt: -99, pots: [0, 0, 0], growPot: -1, growAt: -99, basket: 0, basketHome: true, wateredAt: -99, watered: '', regrowAt: 0 },
   music: { radio: false },
   kitchen: { veg: 'whole', bowl: 'empty', bowlVeg: false, plate: 'clean', juice: 1, garden: 0, mealGarden: false, fridgeAt: -99 },
+  puzzle: { read: [], clues: [], opened: [], bigKey: false, escaped: false },
 });
 
 export interface DeedWorld {
@@ -39,8 +52,14 @@ type Side = 'east' | 'west' | 'north' | 'south' | 'beside' | 'here';
 export interface Deed {
   verb: string;
   area: Area | 'any';
-  /** Kinds this deed acts on. Empty: it is done on the spot. */
+  /** Kinds this deed acts on. Empty: it is done on the spot. ['*']: anything in the room (except rugs). */
   kinds: readonly string[];
+  /** Ignore things farther than this (m, from their edge), even when named. */
+  range?: number;
+  /** A bare verb with nothing named or selected only reaches things this close. */
+  near?: number;
+  /** After the deed, the camera goes to the player's eyes: to look, to read, or to turn a combination lock. */
+  inspect?: 'look' | 'read' | 'lock';
   /** Nouns naming what is handed over rather than who gets it ("show the picture"). */
   about?: readonly string[];
   clip: string;
@@ -89,7 +108,6 @@ export const DEEDS: readonly Deed[] = [
     apply: w => { w.rooms.study.picture = 'desk'; w.rooms.study.drawings++; }, line: w => w.rooms.study.drawings % 2 ? 'いろえんぴつで、ぐるぐる……できた！' : 'しゃっ、しゃっ。いい絵になりそう！' },
   { verb: 'study', area: 'study', kinds: ['textbook', 'desk'], ...STUDY_SEAT, clip: 'desk-study', duration: 3.2,
     apply: w => { w.rooms.study.lines = Math.min(6, w.rooms.study.lines + 1); }, line: () => 'ふむふむ。だいじなところを、ノートにメモ。' },
-  { verb: 'read', area: 'study', kinds: ['bookshelf'], side: 'south', facing: 0, clip: 'read-book', duration: 3.4, line: () => 'ぺらっ……ぺらっ。この本、おもしろい！' },
   // A finished picture is picked up to be shown to someone; showing it is the hidden discovery.
   { verb: 'show', area: 'study', kinds: ['picture'], stand: { x: -8.3, z: -8.65 }, clip: 'reach', duration: 1.4, credit: null,
     when: w => w.rooms.study.picture === 'desk', needs: handsFull,
@@ -101,7 +119,6 @@ export const DEEDS: readonly Deed[] = [
       w.rooms.carried = null; w.rooms.carriedVia = null; w.rooms.study.picture = 'none'; w.rooms.study.pinned = Math.min(3, w.rooms.study.pinned + 1);
     } },
   // Aquarium
-  { verb: 'look', area: 'aquarium', kinds: ['aquarium'], side: 'west', clip: 'peer', duration: 2.4, line: () => 'あっ、金魚と目があった！' },
   { verb: 'watch', area: 'aquarium', kinds: ['aquarium', 'bench'], seat: 'bench', stand: { x: 8.0, z: 3.2 }, clip: 'watch', duration: 8, persistent: true, applyAt: .2,
     line: () => 'ゆらゆら……。ずっと見ていられる。' },
   { verb: 'feed', area: 'aquarium', kinds: ['aquarium'], side: 'west', clip: 'feed-fish', duration: 3, applyAt: .45,
@@ -172,6 +189,23 @@ export const DEEDS: readonly Deed[] = [
       w.guest(t!.id, 'eat'); w.say('いただきます！ ……おいしい！', t!.id); w.effect('heart', t!.id);
       w.rooms.carried = null; w.rooms.carriedVia = null; w.rooms.kitchen.plate = 'dirty';
     } },
+  // Investigation. Look at anything; read notes and books; turn the dials of a combination lock.
+  // The player walks over, then the camera moves to their eyes (see Mansion.beginInspect).
+  { verb: 'look', area: 'any', kinds: ['*'], near: 2, inspect: 'look', clip: 'peer', duration: .9 },
+  { verb: 'read', area: 'any', kinds: READABLE_KINDS, inspect: 'read', clip: 'peer', clips: { bookshelf: 'read-book' }, duration: 1.2 },
+  ...Object.values(LOCKS).flatMap(lock => ['open', 'turn'].map((verb): Deed => ({
+    verb, area: lock.area, kinds: [lock.id], inspect: 'lock', clip: 'reach', duration: .8, credit: null,
+    needs: w => w.rooms.puzzle.opened.includes(lock.id) ? 'もう、あいているよ。' : null,
+  }))),
+  // The big key in the opened safe. Small enough to take with full hands.
+  ...['get', 'grab', 'hold', 'carry'].map((verb): Deed => ({
+    verb, area: 'dog', kinds: ['key'], stand: { x: 5.5, z: -8.2 }, facing: Math.PI, clip: 'reach', duration: 1.4, credit: null,
+    apply: w => { w.rooms.puzzle.bigKey = true; w.say('<ruby>大<rt>おお</rt></ruby>きな カギを 手に入れた！'); },
+  })),
+  // The way out. Only near the front door, so "open door" by the closet still means the closet.
+  { verb: 'open', area: 'hallway', kinds: ['frontdoor'], range: 3.5, stand: { x: -4, z: -2.4 }, facing: Math.PI, clip: 'reach', duration: 2.2, applyAt: .55, credit: 'hallway',
+    needs: w => w.rooms.puzzle.escaped ? 'もう、あいているよ。' : w.rooms.puzzle.bigKey ? null : 'ガチャガチャ……。<ruby>大<rt>おお</rt></ruby>きな カギあなだ。',
+    apply: w => { w.rooms.puzzle.escaped = true; w.effect('escape', 'front-door'); }, line: w => w.rooms.puzzle.bigKey ? '<ruby>大<rt>おお</rt></ruby>きな カギを さしこんで……カチャッ！' : null },
   // Putting a carried thing back.
   { verb: 'drop', area: 'any', kinds: [], clip: 'reach', duration: 1.3, credit: null, when: w => !!w.rooms.carried,
     apply: w => putBack(w.rooms), line: () => 'もとのばしょに、もどしておこう。' },
@@ -199,5 +233,7 @@ export function putBack(rooms: RoomState): void {
 export function present(o: WorldObject, rooms: RoomState): boolean {
   if (o.id === 'drawing') return rooms.study.picture === 'desk';
   if (o.id === 'basket') return rooms.greenhouse.basketHome;
+  if (o.id === 'chest-note') return rooms.puzzle.opened.includes('chest');
+  if (o.id === 'big-key') return rooms.puzzle.opened.includes('safe') && !rooms.puzzle.bigKey;
   return true;
 }

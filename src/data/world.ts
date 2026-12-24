@@ -19,6 +19,8 @@ export const PHYSICS = {
 
 /** The hallway runs along X. Rooms sit north (z < -3) or south (z > 0) of it, each joined by one doorway at its centre x. */
 export const HALL = { minX: -11.5, maxX: 19.5, minZ: -3, maxZ: 0 } as const;
+/** The way out: a double door in the hallway's north wall, between the study and the sitting room. */
+export const FRONT_DOOR = { x: -4, width: 1.4 } as const;
 const ROOM_SIZE = 7;
 const DOOR_HALF = .85;
 export interface RoomDef { name: string; x: number; z: number; width: number; depth: number; color: number; side?: 'north' | 'south' }
@@ -59,14 +61,22 @@ export const OBJECTS: readonly WorldObject[] = [
   object('food', 'food', 'dog', 10.5, -7.5, .5, .5, .65, ['food']),
   object('ball', 'ball', 'dog', 6, -7.5, .3, .3, .3, ['plaything']),
   object('rug', 'rug', 'dog', 7.8, -8.6, 2, 1, .02, []),
+  object('safe', 'safe', 'dog', 5.5, -9.55, .7, .6, .8, [], { names: ['box', 'lock', 'number'] }),
+  object('big-key', 'key', 'dog', 5.5, -9.5, .26, .1, .45, [], { solid: false }),
   object('box', 'box', 'storage', 14.4, -5.4, .9, .9, .9, ['movable', 'climbable', 'liftable']),
   object('platform', 'platform', 'storage', 17.2, -7.8, 1.8, 1.8, 1.8, ['climbable']),
   object('key', 'key', 'storage', 17, -7.35, .15, .3, 1.95, ['collectible']),
   object('locked-door', 'door', 'hallway', 18.5, -2.85, .8, .2, 1.5, ['openable']),
+  // Investigation puzzles: a stopped clock, the front door with a sign, and notes and locks around the house.
+  object('clock', 'clock', 'hallway', 4, -2.78, .6, .4, 2, []),
+  object('front-door', 'frontdoor', 'hallway', FRONT_DOOR.x, -2.94, FRONT_DOOR.width, .12, 2.1, [], { names: ['door'] }),
+  object('door-sign', 'note', 'hallway', FRONT_DOOR.x + .32, -2.86, .3, .02, 1.5, [], { solid: false }),
+  object('closet-note', 'note', 'hallway', 18.72, -2.88, .2, .04, .98, [], { solid: false }),
   // Study: a desk with a chair, a notebook, colored pencils, a workbook, and a bookshelf.
   object('desk', 'desk', 'study', -8.9, -9.45, 1.9, .7, .76, []),
   object('chair-study', 'chair', 'study', -8.9, -8.75, .55, .55, .48, ['sittable'], { facing: Math.PI }),
-  object('notebook', 'notebook', 'study', -9.05, -9.3, .34, .26, .79, [], { solid: false }),
+  object('notebook', 'notebook', 'study', -9.05, -9.3, .34, .26, .79, [], { solid: false, names: ['note'] }),
+  object('study-note', 'note', 'study', -9.5, -9.9, .3, .04, 1.42, [], { solid: false }),
   object('pencil', 'pencil', 'study', -8.2, -9.5, .16, .16, .95, [], { solid: false, names: ['picture'] }),
   object('textbook', 'textbook', 'study', -9.6, -9.45, .36, .28, .84, [], { solid: false }),
   object('drawing', 'picture', 'study', -8.62, -9.28, .3, .22, .79, [], { solid: false }),
@@ -74,7 +84,7 @@ export const OBJECTS: readonly WorldObject[] = [
   object('study-rug', 'rug', 'study', -8.2, -6.6, 2.4, 1.6, .02, []),
   object('armchair', 'chair', 'study', -10.7, -6.4, .7, .7, .48, ['sittable'], { facing: Math.PI / 2 }),
   // Aquarium: a tank against the east wall, a viewing bench, and a cabinet with fish food, a net and a sponge.
-  object('aquarium', 'aquarium', 'aquarium', 10.95, 3.2, .9, 2.6, 1.45, [], { names: ['fish', 'water', 'fishfood', 'net', 'sponge'] }),
+  object('aquarium', 'aquarium', 'aquarium', 10.95, 3.2, .9, 2.6, 1.45, [], { names: ['fish', 'water', 'fishfood', 'net', 'sponge', 'number', 'cup'] }), // "glass" is the cup noun
   object('bench', 'bench', 'aquarium', 8.6, 3.2, .5, 1.3, .42, ['sittable'], { facing: Math.PI / 2 }),
   object('cabinet', 'cabinet', 'aquarium', 10.95, 5.1, .7, .7, .7, []),
   object('fishfood', 'fishfood', 'aquarium', 10.85, 5.0, .14, .14, .86, [], { solid: false }),
@@ -93,6 +103,8 @@ export const OBJECTS: readonly WorldObject[] = [
   object('stool', 'stool', 'music', 17.95, 1.7, .4, .4, .45, ['sittable'], { facing: Math.PI / 2 }),
   object('guitar', 'guitar', 'music', 13.0, 4.3, .4, .4, 1.0, []),
   object('drum', 'drum', 'music', 18.7, 4.8, .8, .8, .7, []),
+  object('chest', 'chest', 'music', 19, 3.5, .5, .8, .5, [], { names: ['box', 'lock', 'number'] }),
+  object('chest-note', 'note', 'music', 19, 3.5, .28, .22, .5, [], { solid: false }),
   // Kitchen: a counter along the west wall, a dining table with a plate, a cup and two chairs.
   object('fridge', 'fridge', 'kitchen', -3.05, .5, .8, .8, 1.8, []),
   object('sink', 'sink', 'kitchen', -3.05, 1.55, .85, 1.2, .9, [], { names: ['water'] }),
@@ -139,5 +151,7 @@ export function insideFloor(x: number, z: number, radius = 0): boolean {
   return false;
 }
 /** English shown on noun labels, where the kind id is not the plain word. */
-const LABELS: Record<string, string> = { 'mixing-bowl': 'bowl', fishfood: 'fish food', can: 'watering can', board: 'cutting board', pencil: 'colored pencils' };
+const LABELS: Record<string, string> = { 'mixing-bowl': 'bowl', fishfood: 'fish food', can: 'watering can', board: 'cutting board', pencil: 'colored pencils', frontdoor: 'front door' };
 export const nounLabel = (kind: string): string => LABELS[kind] ?? kind;
+/** Japanese for kinds that are not nouns of their own. */
+export const LABELS_JA: Readonly<Record<string, string>> = { frontdoor: 'げんかんのドア' };

@@ -13,12 +13,13 @@ One continuous layout: a hallway running along X with eight rooms, each joined b
 North side, west to east: study, sitting, dog, storage. South side: greenhouse, kitchen, aquarium, music
 (door centres x -8, 0, 8, 16 on both sides). The camera always looks north; a south room's far wall holds its door,
 and its near wall is cut low. Doors swing open automatically as the player approaches. All rooms are open from the start.
-The player physically walks between rooms. A small locked door sits in the hallway.
+The player physically walks between rooms. A small locked closet door sits in the hallway, and the locked front door
+(the goal) is in the hallway's north wall at its west end. A big clock on the same wall is stopped at 7:00.
 Fixed elevated angled camera per area, looking north, easing between areas; no
 manual control. The wall between the camera and the active room is cut away (low)
 so it never hides the player. Only the active area (plus the neighbour during a transition) is drawn.
 Room state (box position, dog location, key, opened door, seats, and the newer rooms' state: notebook, picture, tank dirt,
-harvest, radio, meal, carried item, invited guest) persists while
+harvest, radio, meal, carried item, invited guest, documents read, clues, opened locks, big key) persists while
 the page is open. Nothing is saved across reloads.
 
 ## Controls
@@ -107,6 +108,29 @@ notebook lines, the drawing, a dirty or clean tank, picked produce (regrows), pl
 - **Cross-room.** The harvest becomes meal ingredients; the dog watches the fish, and dances to the radio.
 - "turn on/off" (also "turn the radio on") are phrasal verbs. The radio plays an original synthesised loop, quieter outside the room.
 
+## Investigation and puzzles (puzzle first, horror later)
+The goal: the front door is locked; a sign on it says (in English) you need the big key and should find the notes.
+- **First person.** `look` (also see/watch/count/check) or `read` walks to a good spot, plays a short gesture, then the camera
+  moves to the protagonist's eyes (dolly-in with a soft fade). Arrows/WASD or dragging look around within limits; the wheel,
+  +/- or on-screen buttons zoom. The player cannot walk; Esc, the back button, or typing a command returns to the room view.
+  A bare `look` is about the nearest thing within 2 m; otherwise the protagonist looks at the room. `look` keeps its old
+  discoveries (aquarium, sitting room).
+- **Documents** (data, `src/data/puzzles.ts`) are short elementary-level English on paper. Every word can be tapped for a
+  one-word Japanese gloss and its English sound; 🔊 reads the whole text aloud. There is never a full translation.
+- **Journal** (📓 てちょう) lists documents read and the aquarium numbers once seen. It never records verbs and never solves
+  a puzzle; rereading from it does not change the world.
+- **Locks** are three-digit dials (`open`/`turn` the chest or safe). Click or type digits, arrows select/turn, Space pulls.
+  A correct code opens at once; a wrong pull only rattles. No penalties, no attempt limits.
+- **Chain** (clues may be found in any order, nothing can be lost or used up):
+  front-door sign -> study note (the storage key) -> existing storage key opens the hallway closet -> closet note: numbers behind
+  the fish, glass dirty -> `clean` the aquarium, `look` -> 5 1 8 opens the music-room chest -> chest note: three questions
+  (What time is it? / How many red books are in the study? / How many chairs are in the sitting room?) -> 7 4 3 opens the
+  dog-room safe -> `get` the big key -> `open` the front door -> escape ending (verb count shown; play continues).
+- Opening the front door is a hallway discovery. Locks and the big key give no verb credit.
+- **Later phases (design only, not built):** a hungry ghost that needs a served meal; the dog fetching a ball from under
+  furniture; a slow monster with simple states (wander, listen, chase) countered by verbs (hide, run, be quiet, turn off the
+  light). Fear stays mild: sound and shadow, no gore, no game over that loses progress.
+
 ## Other commands
 Every recognised verb must answer with something. Five cases: normal discovery / hidden discovery / executable for fun /
 inappropriate or impossible / not a known word. No penalties, never "Invalid command".
@@ -136,4 +160,4 @@ object state, NPC/dog reactions, discovery registry (normal and hidden), context
 One parameterised humanoid rig for protagonist and NPCs with named poses/clips.
 
 ## Not in the prototype
-Story, combat, health, timers, scores, inventory UI, procedural content, multiplayer, AI dialogue, command loops, elaborate art.
+Story beyond the escape goal, combat, health, timers, scores, inventory UI, procedural content, multiplayer, AI dialogue, command loops, elaborate art.

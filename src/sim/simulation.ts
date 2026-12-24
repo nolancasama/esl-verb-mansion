@@ -1,6 +1,7 @@
 import { parseCommand } from '../language/parser';
 import { NOUNS } from '../language/vocab';
-import { AREAS, areaAt, doorPoints, doorZ, HIDDEN, NORMAL, nounLabel, OBJECTS, PHYSICS, ROOMS, SIDE_ROOMS, type Area, type WorldObject } from '../data/world';
+import { AREAS, areaAt, doorPoints, doorZ, HIDDEN, LABELS_JA, NORMAL, nounLabel, OBJECTS, PHYSICS, ROOMS, SIDE_ROOMS, type Area, type WorldObject } from '../data/world';
+import { LOCKS, lookLine, READABLE, VIEWS, type ViewDef } from '../data/puzzles';
 import { Remarks, TEXT } from '../data/remarks';
 import { ACTIONS, ALIASES, MIMES, type ActionDefinition } from './actions';
 import { approachPath, clearAt, distance, surfaceAt, type Point } from './collision';
@@ -9,7 +10,16 @@ import { DEEDS, initialRooms, present, type Deed, type DeedWorld, type RoomState
 export type { RoomState } from './deeds';
 
 export type ResponseKind = 'normal' | 'hidden' | 'fun' | 'refused' | 'unknown' | 'clarify' | 'repeat';
-export interface SimEvent { type: 'discovery' | 'hidden' | 'remark' | 'say' | 'sound' | 'effect'; text?: string; verb?: string; area?: Area; cue?: string; effect?: string; target?: string }
+export interface SimEvent { type: 'discovery' | 'hidden' | 'remark' | 'say' | 'sound' | 'effect' | 'inspect' | 'journal'; text?: string; verb?: string; area?: Area; cue?: string; effect?: string; target?: string }
+/** First-person investigation: the camera at the player's eyes, resting on one thing. Movement is paused. */
+export interface Inspect {
+  mode: 'look' | 'read' | 'lock'; target: string;
+  eye: { x: number; y: number; z: number }; focus: { x: number; y: number; z: number }; fov: number;
+  /** The document being read. */
+  doc?: string;
+  /** The combination lock being turned. */
+  lock?: string;
+}
 export interface Player { x: number; y: number; z: number; facing: number; action: string | null; clip: string; grounded: boolean }
 export interface Dog { area: Area; x: number; z: number; facing: number; mode: string; following: boolean; clip: string }
 export interface NPC { id: string; x: number; z: number; facing: number; clip: string; area: Area }
@@ -23,6 +33,7 @@ export interface Snapshot {
   timeline: Timeline | null; time: number; doors: Record<string, number>;
   props: { ball: { x: number; y: number; z: number } };
   rooms: RoomState;
+  inspect: Inspect | null;
 }
 interface RunningAction {
   verb: string; target?: WorldObject; area: Area; duration: number; elapsed: number; path: Point[];
@@ -79,6 +90,7 @@ export class Mansion {
   private time = 0;
   private accumulator = 0;
   private seated = false;
+  private inspecting: Inspect | null = null;
   private doors: Record<string, number> = Object.fromEntries(SIDE_ROOMS.map(area => [area, 0]));
 
   constructor() {
@@ -95,7 +107,7 @@ export class Mansion {
     };
   }
   objects(): WorldObject[] {
-    return OBJECTS.filter(o => !(o.id === 'key' && this.keyHeld) && present(o, this.rooms)).map(o => {
+    return OBJECTS.filter(o => !(o.id === 'key' && this.keyHeld) && !(o.id === 'closet-note' && !this.doorOpen) && present(o, this.rooms)).map(o => {
       if (o.id === 'box') return { ...o, ...this.box };
       if (o.id === 'dog') return { ...o, x: this.dog.x, z: this.dog.z, area: this.dog.area };
       const npc = this.npcs.find(n => n.id === o.id);
@@ -111,7 +123,7 @@ export class Mansion {
     return JSON.parse(JSON.stringify({ area: this.area, player: this.player, dog: this.dog, box: this.box, key: { held: this.keyHeld }, lockedDoorOpen: this.doorOpen, npcs: this.npcs,
       counters, hidden: this.hidden, discoveries: this.discoveries, lastRemark: this.lastRemark, lastResponseKind: this.lastResponseKind, selected: this.selected, nearby: this.nearest(1.6)?.id ?? null,
       timeline: this.running ? { verb: this.running.verb, target: this.running.target?.id ?? null, phase: this.running.phase, progress: this.running.elapsed / this.running.duration } : null,
-      time: this.time, doors: this.doors, props: { ball: this.ball }, rooms: this.rooms }));
+      time: this.time, doors: this.doors, props: { ball: this.ball }, rooms: this.rooms, inspect: this.inspecting }));
   }
   private get area(): Area { return areaAt(this.player.x, this.player.z); }
   drainEvents(): SimEvent[] { const events = this.events; this.events = []; return events; }
@@ -119,11 +131,13 @@ export class Mansion {
   /** Test placement relocates only the player; it never changes objects or grants progress. */
   place(area: Area, x: number, z: number): void {
     if (!ROOMS[area] || areaAt(x, z) !== area || !clearAt(x, z, 0, this.objects())) throw new Error('Unsafe test placement');
-    this.running = null; this.seated = false; this.velocityY = 0; this.player = { ...this.player, x, z, y: 0, grounded: true, action: null, clip: 'idle' }; this.move(0, 0); this.selected = null;
+    this.running = null; this.inspecting = null; this.seated = false; this.velocityY = 0; this.player = { ...this.player, x, z, y: 0, grounded: true, action: null, clip: 'idle' }; this.move(0, 0); this.selected = null;
     // A test teleport is not a trail segment. Route a following dog through doors normally.
     if (this.dog.following) this.trail = this.routeBetween(this.dog, this.player);
   }
   move(x: number, z: number): void {
+    // While investigating, the body stays put; the arrow keys look around instead (in the view).
+    if (this.inspecting) { this.movement = { x: 0, z: 0 }; return; }
     const length = Math.hypot(x, z);
     this.movement = length > 1 ? { x: x / length, z: z / length } : { x, z };
     if (length) {
@@ -136,6 +150,8 @@ export class Mansion {
     const parsed = parseCommand(text);
     if (parsed.kind === 'empty') return;
     if (this.running) { this.remark(TEXT.busy, 'refused'); return; }
+    // A new command always returns to the normal view first.
+    this.endInspect();
     if (parsed.kind !== 'command') {
       this.remark(parsed.kind === 'japanese' ? TEXT.japanese : parsed.kind === 'ambiguous-spelling' ? TEXT.spelling : parsed.kind === 'unknown' ? TEXT.unknown : parsed.kind === 'unknown-noun' ? 'どれのことかな？ 名前をたしかめてね。' : 'ひとつだけ、入力してね。', parsed.kind === 'japanese' || parsed.kind === 'unknown' || parsed.kind === 'ambiguous-spelling' ? 'unknown' : 'clarify'); return;
     }
@@ -177,7 +193,7 @@ export class Mansion {
     if (this.running && ['look', 'swim', 'fly', 'dance', 'sing', 'think', 'read', 'study', 'hide', 'lift', 'kick', 'hit'].includes(verb)) this.remark(this.remarks.choose(verb, contextKind, this.area), 'fun');
   }
   private clarify(targets: WorldObject[]): void {
-    this.remark(`どれに？ ${targets.map(o => `${NOUNS.find(n => n.id === o.kind)?.ja ?? o.kind} / ${nounLabel(o.kind)}`).join('、')}`, 'clarify');
+    this.remark(`どれに？ ${targets.map(o => `${NOUNS.find(n => n.id === o.kind)?.ja ?? LABELS_JA[o.kind] ?? o.kind} / ${nounLabel(o.kind)}`).join('、')}`, 'clarify');
   }
   /** The deed variant for this verb here, and what it acts on. A named or selected thing wins; otherwise the nearest. */
   private chooseDeed(verb: string, noun?: string): { deed: Deed; target?: WorldObject } | 'clarify' | null {
@@ -190,15 +206,24 @@ export class Mansion {
       for (const deed of variants) {
         if (!deed.kinds.length) { if ((!noun || deed.about?.includes(noun)) && !pairs.some(p => p.deed === deed)) pairs.push({ deed, gap: 0 }); continue; }
         const own = noun && !deed.about?.includes(noun) ? noun : undefined;
+        const anything = deed.kinds[0] === '*';
         for (const o of objects) {
-          if (!deed.kinds.includes(o.kind) || (own ? !named(o, own) : useSelection && this.selected && o.id !== this.selected)) continue;
-          pairs.push({ deed, target: o, gap: Math.max(0, distance(this.player, o) - Math.max(o.width, o.depth) / 2) });
+          if (!(anything ? o.kind !== 'rug' : deed.kinds.includes(o.kind)) || (own ? !named(o, own) : useSelection && this.selected && o.id !== this.selected)) continue;
+          const gap = Math.max(0, distance(this.player, o) - Math.max(o.width, o.depth) / 2);
+          const implicit = !own && !(useSelection && this.selected);
+          // The hallway is long: things at its far end are not "here".
+          const range = deed.range ?? (this.area === 'hallway' ? 8 : undefined);
+          if ((range !== undefined && gap > range) || (implicit && deed.near !== undefined && gap > deed.near)) continue;
+          pairs.push({ deed, target: o, gap });
         }
       }
       return pairs.sort((a, b) => a.gap - b.gap);
     };
     let pairs = gather(true);
     if (!pairs.length && !noun && this.selected) pairs = gather(false);
+    // A thing that is what the word says beats a thing that is only also called that ("note": a note, not the notebook).
+    const exact = pairs.filter(p => p.target?.kind === noun);
+    if (exact.length) pairs = exact;
     if (!pairs.length) return null;
     const [first, second] = pairs;
     if (second && second.deed !== first.deed && second.target && first.target && second.target.kind !== first.target.kind && second.gap - first.gap < .15) {
@@ -225,6 +250,7 @@ export class Mansion {
   }
   /** Where to stand for a deed: a fixed spot, a side of the object, or beside a person. */
   private deedSpot(deed: Deed, target?: WorldObject): Point | undefined {
+    if (deed.inspect && target) return this.viewFor(target).stand;
     if (deed.stand) return deed.stand;
     if (!target || !deed.side) return undefined;
     const side = typeof deed.side === 'string' ? deed.side : deed.side[target.kind] ?? 'here';
@@ -653,7 +679,73 @@ export class Mansion {
       this.credit(a);
       this.cancelAction();
       this.resetHosts();
+      if (deed.inspect && a.target) this.beginInspect(deed.inspect, a.target);
     }
+  }
+  /** Where to stand and what to look at. Named views for puzzle things; otherwise from here, or from just in front. */
+  private viewFor(target: WorldObject): ViewDef {
+    const named = VIEWS[target.id];
+    if (named) return named;
+    const focus = { x: target.x, y: Math.min(1.5, Math.max(.25, target.solid === false ? target.height : target.height * .65)), z: target.z };
+    const gap = Math.max(0, distance(this.player, target) - Math.max(target.width, target.depth) / 2);
+    if (gap <= 1.6) return { stand: { x: this.player.x, z: this.player.z }, focus, fov: 50 };
+    const sides = [this.edgePoint(target, .5),
+      { x: target.x, z: target.z + target.depth / 2 + .5 }, { x: target.x, z: target.z - target.depth / 2 - .5 },
+      { x: target.x + target.width / 2 + .5, z: target.z }, { x: target.x - target.width / 2 - .5, z: target.z }];
+    const stand = sides.find(p => areaAt(p.x, p.z) === target.area && clearAt(p.x, p.z, 0, this.objects())) ?? { x: this.player.x, z: this.player.z };
+    return { stand, focus, fov: 50 };
+  }
+  /** Move the camera to the player's eyes, facing the thing. Reading a document puts it in the journal. */
+  private beginInspect(mode: Inspect['mode'], target: WorldObject): void {
+    const view = this.viewFor(target);
+    const dx = view.focus.x - this.player.x, dz = view.focus.z - this.player.z, d = Math.hypot(dx, dz) || 1;
+    // The eyes sit a little in front of the face, so the head never fills the view.
+    const eye = { x: this.player.x + dx / d * .12, y: this.player.y + 1.4, z: this.player.z + dz / d * .12 };
+    this.face(view.focus);
+    this.player.clip = 'idle';
+    const doc = mode === 'read' ? READABLE[target.id] : undefined;
+    this.inspecting = { mode, target: target.id, eye, focus: { ...view.focus }, fov: view.fov, ...(doc ? { doc } : {}), ...(mode === 'lock' ? { lock: target.id } : {}) };
+    this.events.push({ type: 'inspect', target: target.id, text: mode });
+    const puzzle = this.rooms.puzzle;
+    if (doc) {
+      this.events.push({ type: 'sound', cue: 'paper' });
+      if (!puzzle.read.includes(doc)) { puzzle.read.push(doc); this.events.push({ type: 'journal', text: doc }); }
+    }
+    if (mode === 'look') {
+      const line = lookLine(target.id, target.kind, { dirt: this.rooms.aquarium.dirt, opened: puzzle.opened, doorOpen: this.doorOpen, escaped: puzzle.escaped });
+      this.remark(line ?? this.remarks.choose('look', target.kind, this.area), this.lastResponseKind);
+      if (target.id === 'aquarium' && this.rooms.aquarium.dirt <= .35 && !puzzle.clues.includes('aquarium-numbers')) {
+        puzzle.clues.push('aquarium-numbers'); this.events.push({ type: 'journal', text: 'aquarium-numbers' });
+      }
+    }
+    if (mode === 'lock') this.remark('ダイヤルを まわして、3つの すうじを あわせよう。', this.lastResponseKind);
+  }
+  /** Back to the normal view. Safe to call at any time. */
+  endInspect(): void {
+    if (!this.inspecting) return;
+    this.inspecting = null;
+    this.events.push({ type: 'inspect' });
+  }
+  /**
+   * Try a combination on the lock being looked at. Turning the dials tries quietly (a dial lock opens by itself
+   * when the numbers line up); pulling the handle on a wrong combination rattles. Returns whether it is open.
+   */
+  tryCode(lockId: string, code: string, quiet = false): boolean {
+    const lock = LOCKS[lockId], view = this.inspecting;
+    if (!lock || view?.mode !== 'lock' || view.lock !== lockId) return false;
+    if (this.rooms.puzzle.opened.includes(lockId)) return true;
+    if (code !== lock.code) {
+      if (!quiet) { this.events.push({ type: 'sound', cue: 'locked' }); this.remark('ガチャッ。……あかない。', 'refused'); }
+      return false;
+    }
+    this.rooms.puzzle.opened.push(lockId);
+    this.events.push({ type: 'sound', cue: 'unlock', target: lockId }, { type: 'effect', effect: 'sparkle', target: lockId });
+    this.remark('カチャッ！ あいた！ <ruby>中<rt>なか</rt></ruby>に なにか <ruby>入<rt>はい</rt></ruby>っている。', 'fun');
+    // Keep looking at the open box, so its contents are seen at once.
+    this.inspecting = { ...view, mode: 'look' };
+    delete this.inspecting.lock;
+    this.events.push({ type: 'inspect', target: lockId, text: 'look' });
+    return true;
   }
   private credit(a: RunningAction): void {
     if (a.discovered) return;

@@ -9,6 +9,8 @@ const CUES: Record<string, number[]> = {
   water: [988, 880, 784], wash: [880, 988, 880], feed: [1175, 1319], clean: [1319, 1568], catch: [784, 988, 1319],
   chop: [600, 600, 600], mix: [523, 587, 523], cook: [220, 247, 220], eat: [523, 659], drink: [392, 523],
   'turn on': [659, 880], 'turn off': [880, 659], grow: [392, 523, 659, 784], pick: [784, 1047], write: [1047], draw: [880, 1047],
+  // Investigation: paper unfolding, a lock giving way, the front door.
+  paper: [1568, 1397], unlock: [392, 784, 1175], open: [262, 330, 392, 523],
 };
 
 export class MansionAudio {
@@ -41,6 +43,12 @@ export class MansionAudio {
       utterance.rate = 0.8;
       window.speechSynthesis.speak(utterance);
     } catch { /* Missing speech must not interrupt play. */ }
+  }
+  /** A dial clicking one step. */
+  click(): void {
+    const context = this.context;
+    if (!this.enabled || !context || context.state !== 'running') return;
+    this.tone(2200, context.currentTime, 0.03, 'square', 0.02);
   }
   handleEvent(event: SimEvent): void {
     if (!this.enabled) return;

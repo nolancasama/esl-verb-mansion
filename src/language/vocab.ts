@@ -385,6 +385,34 @@ export const VERBS: readonly VerbEntry[] = [
     ]
   },
   {
+    "id": "count",
+    "ja": "かぞえる",
+    "jaAccepted": [
+      "かぞえる",
+      "数える"
+    ],
+    "synonyms": [
+      "counted",
+      "counting"
+    ]
+  },
+  {
+    "id": "check",
+    "ja": "しらべる",
+    "jaAccepted": [
+      "しらべる",
+      "調べる",
+      "たしかめる",
+      "確かめる"
+    ],
+    "synonyms": [
+      "checked",
+      "examine",
+      "inspect",
+      "search"
+    ]
+  },
+  {
     "id": "love",
     "ja": "あいする",
     "jaAccepted": [
@@ -1200,7 +1228,13 @@ export const NOUNS: readonly NounEntry[] = [
   {
     "id": "key",
     "ja": "かぎ",
-    "synonyms": []
+    "synonyms": [
+      "keys",
+      "big key",
+      "small key",
+      "old key",
+      "gold key"
+    ]
   },
   {
     "id": "platform",
@@ -1213,7 +1247,12 @@ export const NOUNS: readonly NounEntry[] = [
   {
     "id": "door",
     "ja": "ドア",
-    "synonyms": []
+    "synonyms": [
+      "doors",
+      "front door",
+      "big door",
+      "closet"
+    ]
   },
   {
     "id": "chair",
@@ -1294,7 +1333,71 @@ export const NOUNS: readonly NounEntry[] = [
     "id": "notebook",
     "ja": "ノート",
     "synonyms": [
-      "note"
+      "notebooks"
+    ]
+  },
+  {
+    "id": "note",
+    "ja": "メモ",
+    "synonyms": [
+      "notes",
+      "paper",
+      "papers",
+      "letter",
+      "letters",
+      "memo",
+      "message",
+      "sign",
+      "page"
+    ]
+  },
+  {
+    "id": "clock",
+    "ja": "とけい",
+    "synonyms": [
+      "clocks",
+      "big clock",
+      "old clock",
+      "time"
+    ]
+  },
+  {
+    "id": "chest",
+    "ja": "たからばこ",
+    "synonyms": [
+      "chests",
+      "treasure",
+      "treasure box",
+      "treasure chest"
+    ]
+  },
+  {
+    "id": "safe",
+    "ja": "きんこ",
+    "synonyms": [
+      "safes",
+      "strongbox"
+    ]
+  },
+  {
+    "id": "lock",
+    "ja": "ダイヤル",
+    "synonyms": [
+      "locks",
+      "dial",
+      "dials",
+      "padlock",
+      "combination"
+    ]
+  },
+  {
+    "id": "number",
+    "ja": "すうじ",
+    "synonyms": [
+      "numbers",
+      "digit",
+      "digits",
+      "code"
     ]
   },
   {
@@ -1322,6 +1425,8 @@ export const NOUNS: readonly NounEntry[] = [
     "ja": "本",
     "synonyms": [
       "books",
+      "red book",
+      "red books",
       "comic",
       "picture book"
     ]

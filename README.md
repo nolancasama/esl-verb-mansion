@@ -12,6 +12,10 @@ last command. Click an object to select it; click the floor to clear selection.
 The Japanese dictionary finds individual words. The collection contains only
 discovered verbs. Sound can be switched off.
 
+The front door is locked: type `look` or `read` to see things through the
+character's eyes, tap English words for their meaning, collect clues in the
+📓 journal, and open the dial locks to find the big key.
+
 `npm install` installs the existing dependencies. `npm run dev` starts development.
 `npm test` runs headless unit tests. `npm run build` typechecks source and browser
 specifications and creates the production build. `npm run preview` serves it.

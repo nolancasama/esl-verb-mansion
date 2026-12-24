@@ -96,3 +96,26 @@ The user's plan was accepted as the base (see `SPEC.md`). These points were adde
 - **Hidden verbs:** show (study), catch (aquarium), carry (greenhouse), invite (music), serve (kitchen).
   Each needs an action rather than one word, as hidden verbs did before.
 - **Study bookshelf on the back wall facing the camera**, and reading faces the room. On the side wall the books could not be seen.
+
+## 2026-12-24 - Puzzle-first investigation (survival-horror plan, phase 1)
+- **Puzzle first, horror later.** From the user's plan we built first-person look/read, English documents, a clue journal,
+  reusable dial locks and three chained puzzles. The monster, the hungry ghost and the dog's ball stay design-only in `SPEC.md`.
+  Rejected: building a monster now, because it would scare younger students before reading the clues works well.
+- **`look` and `read` move the camera to the eyes; nothing else does.** A first-person camera with limited yaw/pitch and zoom,
+  reached by a short dolly and fade. The fixed room camera stays for walking. Typing any command or Esc goes back.
+  Rejected: a free-look mode, which is hard on a trackpad and risks motion sickness.
+- **Reading is the gameplay; no full translation.** Every word can be tapped for one Japanese gloss and its sound, and 🔊 reads
+  the whole English text. Rejected: a translate button, because it removes the reason to read.
+- **Clue wording as questions.** "What time is it?" / "How many red books…?" / "How many chairs…?" instead of instructions:
+  short, elementary-level English the students know from class. The clock is stopped at 7:00, the study has exactly 4 red books
+  (no orange books, so colour is not ambiguous) and the sitting room 3 chairs; the safe code 743 is derived from that data.
+- **The chain reuses what exists.** The existing storage key and hallway closet become step one; the closet now holds the
+  aquarium note. Old discoveries still count as before. Locks and the big key give no verb credit; opening the front door is a
+  hallway discovery. No softlocks: every clue stays readable and nothing is consumed.
+- **Front door on the hallway's north wall at x = -4,** not the west end wall, which faces away from the fixed camera.
+- **Dials open as soon as the code is right; Space pulls.** Enter keeps its global "type a command" meaning. Wrong pulls only
+  rattle. Rejected: a confirm button as the only way, which made young players think the right code was wrong.
+- **The journal records documents read and the aquarium numbers once seen**, never verbs and never answers it computed.
+- **Target choice:** in the hallway an implicit target may be up to 8 m away (not the whole 30 m hallway), and an object whose
+  kind equals the typed noun beats one that merely lists it as a synonym ("note" picks the note, not the notebook).
+- **Still no save across reloads.** A full run takes a few minutes; sessionStorage save is a candidate after the play-test.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { doorZ, HALL, OBJECTS, ROOMS, SIDE_ROOMS, type Area, type WorldObject } from '../data/world';
+import { doorZ, FRONT_DOOR, HALL, OBJECTS, ROOMS, SIDE_ROOMS, type Area, type WorldObject } from '../data/world';
+import { PuzzleProps } from './puzzles';
 import type { RoomState } from '../sim/deeds';
 import { buildFurniture, RoomProps, roomMaterials } from './rooms';
 import { DogRig, HumanRig } from './rigs';
@@ -17,6 +18,8 @@ export interface ViewSnapshot {
   time: number;
   props?: { ball: { x: number; y: number; z: number } };
   rooms: RoomState;
+  /** First-person investigation: where the eyes are and what they rest on. */
+  inspect?: { mode: string; target: string; eye: { x: number; y: number; z: number }; focus: { x: number; y: number; z: number }; fov: number } | null;
 }
 export interface ViewEvent { type: string; text?: string; verb?: string; area?: string; cue?: string; effect?: string; target?: string }
 
@@ -36,6 +39,14 @@ export class MansionView {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.OrthographicCamera(-6, 6, 4, -4, 0.1, 100);
+  /** The player's eyes, used only while investigating. */
+  private eyes = new THREE.PerspectiveCamera(50, 1, 0.03, 40);
+  private firstPerson = { key: '', blend: 0, yaw: 0, pitch: 0, zoom: 1, dragging: false, lastX: 0, lastY: 0 };
+  private eyeStart = new THREE.Vector3();
+  private eyeTarget = new THREE.Vector3();
+  private eyeFocus = new THREE.Vector3();
+  private fade: HTMLDivElement;
+  private puzzleProps: PuzzleProps;
   private groups = new Map<Area, THREE.Group>();
   private player = new HumanRig(0x2f8fd0);
   private blobs: THREE.Mesh[] = [];
@@ -112,6 +123,11 @@ export class MansionView {
       this.scene.add(rig.root);
     }
     this.roomProps = new RoomProps(this.groups, this.scene, (index, out) => this.player.handWorld(index, out));
+    this.puzzleProps = new PuzzleProps(this.groups);
+    // A short dip to dark hides the switch between the room camera and the player's eyes.
+    this.fade = document.createElement('div');
+    this.fade.className = 'view-fade';
+    this.host.append(this.fade);
     mesh(this.box, boxGeometry, materials.wood, [0, 0.45, 0], [0.9, 0.9, 0.9]);
     for (const x of [-0.30, 0.30]) mesh(this.box, boxGeometry, materials.darkWood, [x, 0.45, 0], [0.045, 0.92, 0.92]);
     this.box.traverse(part => { part.castShadow = true; part.receiveShadow = true; });
@@ -171,6 +187,11 @@ export class MansionView {
     this.scene.add(this.particles);
     this.setObjects(OBJECTS);
     this.pointerDown = (event) => {
+      if (this.lastSnapshot?.inspect) {
+        // While investigating, dragging looks around instead of selecting.
+        Object.assign(this.firstPerson, { dragging: true, lastX: event.clientX, lastY: event.clientY });
+        return;
+      }
       const bounds = this.renderer.domElement.getBoundingClientRect();
       this.pointer.set((event.clientX - bounds.left) / bounds.width * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
       this.raycaster.setFromCamera(this.pointer, this.camera);
@@ -180,6 +201,18 @@ export class MansionView {
       onSelect(hit ? hit.object.userData.id as string : null);
     };
     this.renderer.domElement.addEventListener('pointerdown', this.pointerDown);
+    window.addEventListener('pointermove', event => {
+      const fp = this.firstPerson;
+      if (!fp.dragging || !this.lastSnapshot?.inspect) return;
+      this.lookAround((event.clientX - fp.lastX) * -0.004, (event.clientY - fp.lastY) * -0.004);
+      fp.lastX = event.clientX; fp.lastY = event.clientY;
+    });
+    window.addEventListener('pointerup', () => { this.firstPerson.dragging = false; });
+    this.renderer.domElement.addEventListener('wheel', event => {
+      if (!this.lastSnapshot?.inspect) return;
+      event.preventDefault();
+      this.zoomBy(event.deltaY > 0 ? -0.12 : 0.12);
+    }, { passive: false });
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(host);
     this.resize();
@@ -228,7 +261,7 @@ export class MansionView {
         for (let i = 0; i < edges.length; i += 2) out.push([edges[i], edges[i + 1]]);
         return out;
       };
-      for (const [a, b] of segments(north)) builder.box(materials.wall, [(a + b) / 2, 1.1, HALL.minZ], [b - a, 2.2, 0.14]);
+      for (const [a, b] of segments([...north, FRONT_DOOR.x].sort((a, b) => a - b))) builder.box(materials.wall, [(a + b) / 2, 1.1, HALL.minZ], [b - a, 2.2, 0.14]);
       for (const [a, b] of segments(southDoors)) builder.box(materials.trim, [(a + b) / 2, 0.06, HALL.maxZ], [b - a, 0.12, 0.12]);
       for (const side of [-1, 1]) builder.box(materials.wall, [side < 0 ? HALL.minX : HALL.maxX, 1.1, room.z], [0.14, 2.2, room.depth]);
       for (const center of north) {
@@ -393,7 +426,61 @@ export class MansionView {
       }
       this.particles.instanceMatrix.needsUpdate = true;
     }
-    this.renderer.render(this.scene, this.camera);
+    this.puzzleProps.update(snapshot, dt);
+    const firstPerson = this.updateEyes(snapshot, dt);
+    this.player.root.visible = !firstPerson;
+    this.blobs[0].visible = !firstPerson;
+    this.symbols.visible = !firstPerson;
+    // Discovery confetti would fly straight through the eyes; the card and the chime still celebrate.
+    if (firstPerson) this.particles.visible = false;
+    if (firstPerson) this.selection.visible = false;
+    this.renderer.render(this.scene, firstPerson ? this.eyes : this.camera);
+  }
+
+  /** Look around a little while investigating (radians). Limited, so the view stays on the thing being examined. */
+  lookAround(yaw: number, pitch: number) {
+    const fp = this.firstPerson;
+    fp.yaw = THREE.MathUtils.clamp(fp.yaw + yaw, -0.55, 0.55);
+    fp.pitch = THREE.MathUtils.clamp(fp.pitch + pitch, -0.4, 0.4);
+  }
+  /** Lean in (positive) or back. 1 is the normal view; up to 2.6 times closer. */
+  zoomBy(amount: number) { this.firstPerson.zoom = THREE.MathUtils.clamp(this.firstPerson.zoom + amount, 1, 2.6); }
+
+  /** Ease from just behind the head to the eyes, then hold the view with the player's small look-around offsets. */
+  private updateEyes(snapshot: ViewSnapshot, dt: number): boolean {
+    const inspect = snapshot.inspect, fp = this.firstPerson;
+    const key = inspect ? `${inspect.target}:${inspect.eye.x.toFixed(2)}:${inspect.eye.z.toFixed(2)}` : '';
+    if (key !== fp.key) {
+      if (!!key !== !!fp.key) this.dip();
+      if (inspect && (!fp.key || fp.key.split(':')[0] !== inspect.target)) {
+        Object.assign(fp, { blend: 0, yaw: 0, pitch: 0, zoom: 1 });
+        // Start a little behind and above the eyes, along the line of sight.
+        this.eyeStart.set(inspect.eye.x - inspect.focus.x, 0, inspect.eye.z - inspect.focus.z).normalize().multiplyScalar(0.7);
+        this.eyeStart.add(this.eyeTarget.set(inspect.eye.x, inspect.eye.y + 0.35, inspect.eye.z));
+      }
+      fp.key = key;
+    }
+    if (!inspect) { fp.dragging = false; return false; }
+    fp.blend = Math.min(1, fp.blend + dt / 0.55);
+    const t = fp.blend * fp.blend * (3 - 2 * fp.blend);
+    this.eyeTarget.set(inspect.eye.x, inspect.eye.y, inspect.eye.z);
+    this.eyes.position.lerpVectors(this.eyeStart, this.eyeTarget, t);
+    // Yaw turns around the eyes; pitch tilts. Both are small and eased.
+    const dx = inspect.focus.x - inspect.eye.x, dz = inspect.focus.z - inspect.eye.z, dy = inspect.focus.y - inspect.eye.y;
+    const flat = Math.hypot(dx, dz), heading = Math.atan2(dx, dz) + fp.yaw, tilt = Math.atan2(dy, flat) + fp.pitch;
+    this.eyeFocus.set(this.eyes.position.x + Math.sin(heading) * Math.cos(tilt), this.eyes.position.y + Math.sin(tilt), this.eyes.position.z + Math.cos(heading) * Math.cos(tilt));
+    this.eyes.lookAt(this.eyeFocus);
+    this.eyes.fov = inspect.fov / fp.zoom;
+    this.eyes.aspect = this.width / this.height;
+    this.eyes.updateProjectionMatrix();
+    return true;
+  }
+  private dip() {
+    this.fade.style.transition = 'none';
+    this.fade.style.opacity = '0.85';
+    void this.fade.offsetWidth;
+    this.fade.style.transition = 'opacity 0.45s ease-out';
+    this.fade.style.opacity = '0';
   }
 
   /** The active area, or the one being left during a camera transition. */
@@ -476,11 +563,14 @@ export class MansionView {
   }
 
   project(point: { x: number; y: number; z: number }) {
-    this.projection.set(point.x, point.y, point.z).project(this.camera);
+    this.projection.set(point.x, point.y, point.z).project(this.lastSnapshot?.inspect ? this.eyes : this.camera);
     return { x: (this.projection.x + 1) * this.width / 2, y: (1 - this.projection.y) * this.height / 2, visible: Math.abs(this.projection.x) < 1 && Math.abs(this.projection.y) < 1 && this.projection.z < 1 };
   }
 
-  info() { return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, renderer: this.hardwareRenderer }; }
+  info() {
+    const fp = this.firstPerson.key ? { blend: this.firstPerson.blend, fov: this.eyes.fov, position: this.eyes.position.toArray().map(n => +n.toFixed(3)) } : null;
+    return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, renderer: this.hardwareRenderer, camera: fp ? 'first-person' : 'room', firstPerson: fp };
+  }
 
   dispose() {
     this.resizeObserver.disconnect();

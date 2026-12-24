@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { OBJECTS, type Area, type WorldObject } from '../data/world';
+import { FRONT_DOOR, OBJECTS, type Area, type WorldObject } from '../data/world';
+import { AQUARIUM_DIGITS, BOOK_COLORS, type BookColor } from '../data/puzzles';
 import type { RoomState } from '../sim/deeds';
 import { ballGeometry, boxGeometry, materials, mesh, type RoomBuilder } from './kit';
 
@@ -18,6 +19,14 @@ export const roomMaterials = {
   drop: new THREE.MeshBasicMaterial({ color: 0x5fc2f0 }), dirty: lambert(0xa08660),
 };
 const M = roomMaterials;
+const BOOK_MATERIALS: Record<BookColor, THREE.Material> = {
+  red: lambert(0xd42a2a), blue: lambert(0x3f6fd1), green: M.leaf, yellow: M.yellow, purple: M.purple, cream: M.cream,
+};
+/** Seven-segment digits made of boxes: segments a-g as [z, y, horizontal]. */
+const SEGMENTS: Record<string, [number, number, boolean]> = {
+  a: [0, 1, true], b: [0.5, 0.5, false], c: [0.5, -0.5, false], d: [0, -1, true], e: [-0.5, -0.5, false], f: [-0.5, 0.5, false], g: [0, 0, true],
+};
+const DIGIT_SEGMENTS = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
 const obj = (id: string): WorldObject => OBJECTS.find(o => o.id === id)!;
 
 /** Static parts for the newer kinds. Returns false for kinds this module does not draw. */
@@ -49,10 +58,10 @@ export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
     case 'bookshelf': {
       // Against the back wall, books facing the room.
       b.box(materials.darkWood, [x, h / 2, z], [w, h, d]);
-      const colors = [M.tomato, M.leaf, materials.blue, M.yellow, M.purple, M.carrot];
+      // The colours are puzzle data: the clue asks how many of them are red.
       for (let row = 0; row < 4; row++) for (let i = 0; i < 9; i++) {
         const tall = 0.24 + ((i * 7 + row) % 3) * 0.04;
-        b.box(colors[(i + row * 2) % colors.length], [x - w / 2 + 0.14 + i * 0.19, 0.18 + row * 0.4 + tall / 2, z + d / 2 + 0.01], [0.13, tall, 0.05]);
+        b.box(BOOK_MATERIALS[BOOK_COLORS[row * 9 + i]], [x - w / 2 + 0.14 + i * 0.19, 0.18 + row * 0.4 + tall / 2, z + d / 2 + 0.01], [0.13, tall, 0.05]);
       }
       for (let row = 0; row < 5; row++) b.box(materials.wood, [x, 0.15 + row * 0.4, z + d / 2 + 0.02], [w, 0.03, 0.05]);
       return true;
@@ -62,6 +71,15 @@ export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
       b.box(M.sand, [x, 0.73, z], [w - 0.06, 0.05, d - 0.06]);
       for (const [px, pz, ph] of [[0.15, -0.9, 0.42], [-0.1, -0.7, 0.3], [0.12, 0.85, 0.5], [-0.15, 0.6, 0.34], [0.2, 0.1, 0.26]]) b.box(M.leaf, [x + px, 0.75 + ph / 2, z + pz], [0.05, ph, 0.05]);
       b.box(materials.trim, [x + 0.1, 0.8, z - 0.2], [0.18, 0.1, 0.14]);
+      // Three numbers stand behind the fish, near the back glass, facing the front of the tank (left to right: -z to +z).
+      AQUARIUM_DIGITS.forEach((digit, i) => {
+        const dz = z + (i - 1) * 0.36, back = x + w / 2 - 0.1, size = 0.055;
+        b.box(M.black, [back + 0.012, 0.86, dz], [0.02, 0.2, 0.15]);
+        for (const segment of DIGIT_SEGMENTS[digit]) {
+          const [sz, sy, flat] = SEGMENTS[segment];
+          b.box(materials.white, [back, 0.86 + sy * size, dz + sz * size * 1.15], flat ? [0.006, 0.016, size * 1.1] : [0.006, size * 0.95, 0.016]);
+        }
+      });
       b.box(M.water, [x, 1.05, z], [w - 0.04, 0.6, d - 0.04]);
       b.box(M.glass, [x, 1.075, z], [w, 0.75, d]);
       for (const sx of [-1, 1]) b.box(materials.darkWood, [x + sx * w / 2, 1.465, z], [0.04, 0.03, d + 0.04]);
@@ -148,6 +166,61 @@ export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
     case 'bread':
       b.shape(cylinder, materials.wood, [x, 0.79, z], [0.32, 0.08, 0.32]);
       for (const [px, pz] of [[-0.06, -0.04], [0.07, 0.03], [0, 0.08]]) b.shape(ballGeometry, M.bread, [x + px, 0.86, z + pz], [0.07, 0.05, 0.09]);
+      return true;
+    case 'clock': {
+      // A tall hall clock with a square face; its hands (stopped) are drawn by PuzzleProps.
+      const front = z + d / 2;
+      b.box(materials.darkWood, [x, 0.06, z], [w, 0.12, d]);
+      b.box(materials.darkWood, [x, 1.0, z - 0.02], [w - 0.12, 1.8, d - 0.06]);
+      b.box(materials.darkWood, [x, 1.94, z], [w, 0.12, d]);
+      b.box(M.cream, [x, 1.45, front - 0.015], [0.42, 0.42, 0.02]);
+      for (let i = 0; i < 12; i++) {
+        const a = i / 12 * Math.PI * 2, big = i % 3 === 0 ? 0.034 : 0.02;
+        b.box(M.ink, [x + Math.sin(a) * 0.17, 1.45 + Math.cos(a) * 0.17, front - 0.002], [big, big, 0.01]);
+      }
+      b.box(M.glass, [x, 0.7, front - 0.01], [0.3, 0.7, 0.01]);
+      b.box(materials.gold, [x, 0.55, front - 0.04], [0.02, 0.4, 0.02]);
+      b.shape(cylinder, materials.gold, [x, 0.35, front - 0.04], [0.14, 0.02, 0.14]);
+      return true;
+    }
+    case 'frontdoor': {
+      // Frame and lintel; the two leaves are drawn by PuzzleProps so they can open.
+      const half = FRONT_DOOR.width / 2;
+      for (const side of [-1, 1]) b.box(materials.darkWood, [x + side * (half + 0.07), 1.08, -2.95], [0.15, 2.16, 0.2]);
+      b.box(materials.darkWood, [x, 2.14, -2.95], [FRONT_DOOR.width + 0.3, 0.12, 0.2]);
+      b.box(materials.gold, [x, 2.14, -2.84], [0.3, 0.06, 0.01]);
+      b.box(M.black, [x, 0.01, -2.85], [FRONT_DOOR.width + 0.2, 0.02, 0.5]);
+      return true;
+    }
+    case 'chest': {
+      // Hollow, so what lies inside can be seen once the lid is up.
+      const wall = 0.04, inner = h - 0.04;
+      b.box(materials.darkWood, [x, 0.02, z], [w, 0.04, d]);
+      for (const sx of [-1, 1]) b.box(materials.wood, [x + sx * (w / 2 - wall / 2), inner / 2, z], [wall, inner, d]);
+      for (const sz of [-1, 1]) b.box(materials.wood, [x, inner / 2, z + sz * (d / 2 - wall / 2)], [w, inner, wall]);
+      for (const dz of [-0.28, 0.28]) for (const sx of [-1, 1]) b.box(roomMaterials.steel, [x + sx * (w / 2 + 0.004), inner / 2, z + dz], [0.012, inner, 0.04]);
+      // A dial plate on the front, facing the room.
+      b.box(materials.gold, [x - w / 2 - 0.006, h * 0.6, z], [0.012, 0.11, 0.24]);
+      for (const dz of [-0.07, 0, 0.07]) b.box(M.ivory, [x - w / 2 - 0.016, h * 0.6, z + dz], [0.012, 0.07, 0.05]);
+      return true;
+    }
+    case 'safe': {
+      // Hollow steel box with a shelf; the door is drawn by PuzzleProps.
+      const steelBox = lambert(0x3d4650), wall = 0.05;
+      b.box(M.black, [x, h / 2, z - d / 2 + wall / 2], [w, h, wall]);
+      for (const sx of [-1, 1]) b.box(steelBox, [x + sx * (w / 2 - wall / 2), h / 2, z], [wall, h, d]);
+      b.box(steelBox, [x, h - wall / 2, z], [w, wall, d]);
+      b.box(steelBox, [x, 0.04, z], [w, 0.08, d]);
+      b.box(roomMaterials.steel, [x, 0.3, z], [w - 2 * wall, 0.02, d - 0.06]);
+      return true;
+    }
+    case 'note':
+      if (o.id === 'study-note') {
+        // Pinned to the wall above the desk.
+        b.box(M.paper, [x, h - 0.17, z - 0.01], [0.28, 0.34, 0.008]);
+        for (let i = 0; i < 5; i++) b.box(M.ink, [x - 0.02 + (i % 2) * 0.02, h - 0.07 - i * 0.055, z - 0.004], [0.18 - (i % 3) * 0.03, 0.012, 0.004]);
+        b.box(materials.gold, [x, h - 0.02, z - 0.002], [0.025, 0.025, 0.01]);
+      }
       return true;
     case 'notebook': case 'textbook': case 'picture': case 'plate': case 'cup': case 'net': case 'sponge': case 'fishfood': case 'can': case 'basket':
       return true; // drawn by RoomProps from room state
@@ -265,7 +338,8 @@ export class RoomProps {
     this.heldBasket = this.makeBasket(); this.heldMeal = this.makePlate(true);
     this.heldPencil = mesh(this.held, boxGeometry, M.tomato, [0, 0, 0], [0.015, 0.015, 0.16]);
     this.book = new THREE.Group();
-    mesh(this.book, boxGeometry, M.tomato, [0, 0, 0], [0.4, 0.02, 0.28]);
+    // Blue: the study clue counts red books, so the book in the player's hands is never red.
+    mesh(this.book, boxGeometry, BOOK_MATERIALS.blue, [0, 0, 0], [0.4, 0.02, 0.28]);
     mesh(this.book, boxGeometry, M.paper, [0, 0.015, 0], [0.38, 0.02, 0.26]);
     this.bookPage = mesh(this.book, boxGeometry, M.paper, [0, 0.03, 0], [0.18, 0.005, 0.25]);
     this.held.add(this.heldPicture, this.heldBasket, this.heldMeal, this.book);
@@ -559,7 +633,8 @@ export class RoomProps {
       this.flakes.instanceMatrix.needsUpdate = true;
     }
     const wiping = clip === 'wipe';
-    this.dirtMaterial.opacity = 0.38 * rooms.aquarium.dirt * (wiping ? 1 - smooth((progress - 0.15) / 0.65) : 1);
+    // Dirty glass hides what stands behind the fish; a little food dirt does not.
+    this.dirtMaterial.opacity = Math.min(1, rooms.aquarium.dirt) * (wiping ? 1 - smooth((progress - 0.15) / 0.65) : 1);
     this.shelfFood.visible = clip !== 'feed-fish'; this.shelfSponge.visible = !wiping; this.shelfNet.visible = !netting;
     if (clip === 'feed-fish') { this.hold(this.foodCan, p.facing, false); this.foodCan.rotation.set(0, p.facing, progress > 0.35 && progress < 0.75 ? 1.9 : 0.3); }
     if (wiping) this.hold(this.sponge, p.facing, false);

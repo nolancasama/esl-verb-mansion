@@ -15,11 +15,12 @@ const textFocused = (): boolean => {
   const active = document.activeElement;
   return active instanceof HTMLElement && (active.matches('input, textarea, select') || active.isContentEditable);
 };
-const ui = new MansionUI(host, audio, command => {
-  mansion.submit(command);
-  consumeEvents();
-  ui.update(mansion.snapshot(), view ? position => view!.project(position) : undefined);
-}, clearMovement);
+const refresh = (): void => { consumeEvents(); ui.update(mansion.snapshot(), view ? position => view!.project(position) : undefined); };
+const ui = new MansionUI(host, audio, command => { mansion.submit(command); refresh(); }, clearMovement, {
+  endInspect: () => { mansion.endInspect(); clearMovement(); refresh(); },
+  tryCode: (lock, code, quiet) => { const open = mansion.tryCode(lock, code, quiet); refresh(); return open; },
+  zoom: amount => view?.zoomBy(amount),
+});
 let view: MansionView | null = null;
 try {
   view = new MansionView(world, id => mansion.select(id));
@@ -38,6 +39,15 @@ document.addEventListener('pointerdown', () => audio.gesture(), { capture: true 
 document.addEventListener('keydown', event => {
   audio.gesture();
   if (textFocused()) return;
+  if (ui.investigation.captureKey(event)) return;
+  if (event.key === 'Escape') {
+    // Escape first closes what the screen opened, then leaves the first-person view.
+    if (ui.investigation.escape()) { event.preventDefault(); return; }
+    if (mansion.snapshot().inspect) { event.preventDefault(); mansion.endInspect(); clearMovement(); refresh(); return; }
+  }
+  if (mansion.snapshot().inspect && ['Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract'].includes(event.code)) {
+    event.preventDefault(); view?.zoomBy(/Equal|Add/.test(event.code) ? 0.25 : -0.25); return;
+  }
   if (event.code === 'Enter' || event.key === 'Enter') {
     if (event.isComposing || event.keyCode === 229) return;
     event.preventDefault(); clearMovement(); ui.focusCommand(); return;
@@ -52,6 +62,7 @@ window.addEventListener('focus', clearMovement);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearMovement(); });
 
 let previousTime = performance.now();
+let inspecting = false;
 function frame(now: number): void {
   const dt = Math.min((now - previousTime) / 1000, 0.1);
   previousTime = now;
@@ -60,8 +71,11 @@ function frame(now: number): void {
     x = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
     z = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'));
   }
+  // While investigating, the movement keys look around (a little) instead of walking.
+  if (inspecting && ui.investigation.looking) { view?.lookAround(-x * dt * 1.1, -z * dt * 0.8); x = 0; z = 0; }
   mansion.move(x, z); mansion.step(dt); consumeEvents();
   const snapshot = mansion.snapshot();
+  inspecting = !!snapshot.inspect;
   view?.update(snapshot, dt);
   ui.update(snapshot, view ? position => view!.project(position) : undefined);
   audio.music(snapshot.rooms.music.radio, snapshot.area);

@@ -11,8 +11,9 @@ Port 4185 (worktrees 4285). Browser runs go through the npm scripts (machine-wid
 | Source | Tests |
 |---|---|
 | `src/language/` | `src/language/*.test.ts` |
-| `src/data/`, `src/sim/` | `src/sim/*.test.ts` via `npm test`; functional `tests/e2e/mansion.spec.ts` |
+| `src/data/`, `src/sim/` | `src/sim/*.test.ts` via `npm test` (puzzles: `src/sim/puzzles.test.ts`); functional `tests/e2e/mansion.spec.ts` |
 | `src/main.ts`, `src/ui/`, `src/audio/` | functional `tests/e2e/mansion.spec.ts` via `npm run e2e` |
+| investigation (look/read, reader, journal, locks) | `tests/e2e/investigation.spec.ts`; evidence `tests/visual/investigation.spec.ts` |
 | `src/view/`, layout/poses/UI appearance | `tests/visual/shots.spec.ts` via `npm run e2e:visual`; `tests/perf/budget.spec.ts` via `npm run e2e:perf` |
 | shared simulation/input/rendering changes | functional `npm run e2e` plus relevant visual/perf tiers |
 

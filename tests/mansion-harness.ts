@@ -21,7 +21,8 @@ export interface MansionSnapshot {
   inputFocused: boolean;
   selected: string | null;
   timeline: { verb: string; phase: string; progress: number; target: string | null } | null;
-  render: { calls: number; triangles: number; renderer: string };
+  render: { calls: number; triangles: number; renderer: string; camera?: "room" | "first-person"; firstPerson?: { blend: number; fov: number; position: number[] } | null };
+  inspect: { mode: "look" | "read" | "lock"; target: string; doc?: string; lock?: string; fov: number; eye: { x: number; y: number; z: number } } | null;
   npcs: { id: string; x: number; z: number; clip: string; area: Area }[];
   rooms: {
     carried: string | null; invited: string | null;
@@ -29,6 +30,7 @@ export interface MansionSnapshot {
     aquarium: { dirt: number }; music: { radio: boolean };
     greenhouse: { tomato: number; carrot: number; basket: number; pots: number[] };
     kitchen: { plate: string; garden: number };
+    puzzle: { read: string[]; clues: string[]; opened: string[]; bigKey: boolean; escaped: boolean };
   };
 }
 interface MansionSeam {
