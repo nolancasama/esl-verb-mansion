@@ -2,12 +2,20 @@ import { Mansion } from './sim/simulation';
 import { MansionView } from './view/scene';
 import { MansionUI } from './ui/ui';
 import { MansionAudio } from './audio/audio';
+import type { Difficulty } from './sim/contract';
+import { DEFAULT_DIFFICULTY } from './data/monster';
 
 const host = document.querySelector<HTMLElement>('#app')!;
 const world = document.createElement('div');
 world.id = 'world';
 host.append(world);
 const mansion = new Mansion(), audio = new MansionAudio();
+// こわさ: ?monster=off|gentle|normal, remembered on this device; a teacher can switch it off for a whole class.
+const params = new URLSearchParams(location.search);
+const stored = (() => { try { return localStorage.getItem('verb-mansion-difficulty'); } catch { return null; } })();
+const asDifficulty = (value: string | null): Difficulty | null => value === 'off' || value === 'gentle' || value === 'normal' ? value : null;
+const difficulty: Difficulty = asDifficulty(params.get('monster')) ?? asDifficulty(stored) ?? DEFAULT_DIFFICULTY;
+mansion.setDifficulty(difficulty);
 const keys = new Set<string>();
 const movementCodes = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const clearMovement = (): void => { keys.clear(); mansion.move(0, 0); };
@@ -20,6 +28,12 @@ const ui = new MansionUI(host, audio, command => { mansion.submit(command); refr
   endInspect: () => { mansion.endInspect(); clearMovement(); refresh(); },
   tryCode: (lock, code, quiet) => { const open = mansion.tryCode(lock, code, quiet); refresh(); return open; },
   zoom: amount => view?.zoomBy(amount),
+  difficulty,
+  setDifficulty: next => {
+    mansion.setDifficulty(next);
+    try { localStorage.setItem('verb-mansion-difficulty', next); } catch { /* Per-device convenience only. */ }
+    refresh();
+  },
 });
 let view: MansionView | null = null;
 try {
@@ -73,8 +87,11 @@ function frame(now: number): void {
   }
   // While investigating, the movement keys look around (a little) instead of walking.
   if (inspecting && ui.investigation.looking) { view?.lookAround(-x * dt * 1.1, -z * dt * 0.8); x = 0; z = 0; }
+  // Typing in danger slows the monster (within a budget the simulation keeps).
+  mansion.setTyping(document.activeElement === ui.input);
   mansion.move(x, z); mansion.step(dt); consumeEvents();
   const snapshot = mansion.snapshot();
+  audio.horror(snapshot.monster, snapshot.player, snapshot.area);
   inspecting = !!snapshot.inspect;
   view?.update(snapshot, dt);
   ui.update(snapshot, view ? position => view!.project(position) : undefined);
@@ -87,6 +104,12 @@ const seam = {
   ...(testMode ? {
     place: (area: Parameters<Mansion['place']>[0], x: number, z: number) => {
       clearMovement(); mansion.place(area, x, z);
+      const snapshot = mansion.snapshot();
+      view?.update(snapshot, 0); ui.update(snapshot, view ? position => view!.project(position) : undefined);
+    },
+    /** Wake the monster, send it to rest, or put it somewhere (tests only; grants nothing). */
+    monster: (command: Parameters<Mansion['debugMonster']>[0]) => {
+      mansion.debugMonster(command); consumeEvents();
       const snapshot = mansion.snapshot();
       view?.update(snapshot, 0); ui.update(snapshot, view ? position => view!.project(position) : undefined);
     },

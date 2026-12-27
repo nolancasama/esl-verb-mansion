@@ -45,7 +45,7 @@ test("investigation: hallway, sign, clock, bookshelf, study note", async ({ page
   await save(page, "fp-read-study-note");
 });
 
-test("investigation: aquarium dirty and clean, chest dials, safe, front door", async ({ page }) => {
+test("investigation: aquarium dirty and clean, chest dials, safe, the letter, the sealed front door", async ({ page }) => {
   await boot(page);
   await place(page, "aquarium", 8, 1.9);
   await command(page, "look at the aquarium");
@@ -87,12 +87,13 @@ test("investigation: aquarium dirty and clean, chest dials, safe, front door", a
   await page.keyboard.press("Escape");
   await room(page);
   await save(page, "fp-dog-room-safe-open");
-  await command(page, "get the key");
+  await command(page, "read the letter");
+  await eyes(page, "Ken's letter");
+  await save(page, "fp-read-soup-letter");
+  await page.keyboard.press("Escape");
   await place(page, "hallway", -4, -1.4);
   await command(page, "open the door");
-  await page.waitForTimeout(2200);
-  await save(page, "fp-escape");
-  await page.getByTestId("ending-continue").click();
-  await page.waitForTimeout(400);
-  await save(page, "fp-escape-door");
+  await precondition(page, "the front door stays sealed", state => state.lastResponseKind === "refused" || state.lastResponseKind === "fun");
+  await page.waitForTimeout(600);
+  await save(page, "fp-sealed-door");
 });

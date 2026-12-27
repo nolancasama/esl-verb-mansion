@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { FRONT_DOOR, OBJECTS, type Area, type WorldObject } from '../data/world';
 import { AQUARIUM_DIGITS, BOOK_COLORS, type BookColor } from '../data/puzzles';
-import type { RoomState } from '../sim/deeds';
+import type { HorrorRooms } from './horror';
+import { flowerHead, horrorMaterials } from './horror';
 import { ballGeometry, boxGeometry, materials, mesh, type RoomBuilder } from './kit';
 
 /** Furniture, state-driven objects and hand-held props of the study, aquarium, greenhouse, music room and kitchen. */
@@ -28,6 +29,19 @@ const SEGMENTS: Record<string, [number, number, boolean]> = {
 };
 const DIGIT_SEGMENTS = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
 const obj = (id: string): WorldObject => OBJECTS.find(o => o.id === id)!;
+const SOUP_COLORS: Record<string, number> = { tomato: 0xd8402e, carrot: 0xf08a24, corn: 0xf2cf45 };
+const soups = new Map<string, THREE.Material>();
+/** The colour of a soup is the mix of what is in it (tomato + carrot: orange-red; with corn: yellowish). */
+function soupMaterial(dish: readonly string[]): THREE.Material {
+  const key = [...dish].sort().join('+');
+  if (!soups.has(key)) {
+    const c = new THREE.Color(0, 0, 0);
+    for (const item of dish) c.add(new THREE.Color(SOUP_COLORS[item] ?? 0xd9893a));
+    c.multiplyScalar(1 / Math.max(1, dish.length));
+    soups.set(key, new THREE.MeshLambertMaterial({ color: c }));
+  }
+  return soups.get(key)!;
+}
 
 /** Static parts for the newer kinds. Returns false for kinds this module does not draw. */
 export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
@@ -234,7 +248,7 @@ export interface PropView {
   player: { x: number; y: number; z: number; facing: number; clip: string };
   timeline: { verb: string; phase: string; progress: number; target: string | null } | null;
   time: number;
-  rooms: RoomState;
+  rooms: HorrorRooms;
   npcs: { id: string; x: number; z: number; facing: number; clip: string; area: Area }[];
 }
 const smooth = (n: number) => { const t = Math.max(0, Math.min(1, n)); return t * t * (3 - 2 * t); };
@@ -280,6 +294,9 @@ export class RoomProps {
   private carrots: THREE.InstancedMesh;
   private carrotTops: THREE.InstancedMesh;
   private potPlants: THREE.Group[] = [];
+  private wilted!: THREE.Group;
+  private cobs!: THREE.InstancedMesh;
+  private heldFlower!: THREE.Group;
   private floorCan: THREE.Group;
   private can: THREE.Group;
   private drops: THREE.InstancedMesh;
@@ -369,6 +386,19 @@ export class RoomProps {
       const leaf = mesh(this.overgrowth, ballGeometry, M.leafLight, [tom.x + px, py, tom.z + pz], [0.26, 0.06, 0.12]); leaf.rotation.z = rz;
     }
     g('greenhouse').add(this.overgrowth);
+    // Until the gardener is back, the tomato plant hangs brown and dry over its green leaves.
+    this.wilted = new THREE.Group();
+    const dry = new THREE.MeshLambertMaterial({ color: 0x8a7343 });
+    for (const [px, py, pz, r] of [[0.15, 0.7, 0.1, 0.26], [-0.12, 0.88, -0.1, 0.28], [0.08, 1.05, -0.05, 0.24], [-0.05, 0.55, 0.18, 0.21]]) mesh(this.wilted, ballGeometry, dry, [tom.x + px, py, tom.z + pz], [r, r * 0.55, r]);
+    const stem = mesh(this.wilted, boxGeometry, dry, [tom.x + 0.05, 0.95, tom.z], [0.07, 0.9, 0.07]); stem.rotation.z = -0.35;
+    g('greenhouse').add(this.wilted);
+    const corn = obj('corn');
+    this.cobs = this.instanced(horrorMaterials.corn, ballGeometry, 3, g('greenhouse'));
+    for (const [i, [dx, dz]] of [[-0.2, -0.1], [0.18, -0.12], [0, 0.18]].entries()) { this.m.makeScale(0.06, 0.15, 0.06).setPosition(corn.x + dx + 0.07, 0.95 + i * 0.12, corn.z + dz + 0.04); this.cobs.setMatrixAt(i, this.m); }
+    this.heldFlower = new THREE.Group();
+    mesh(this.heldFlower, boxGeometry, M.leaf, [0, 0.12, 0], [0.02, 0.26, 0.02]);
+    for (let i = 0; i < 3; i++) flowerHead(this.heldFlower, i).visible = false;
+    this.held.add(this.heldFlower);
     this.carrots = this.instanced(M.carrot, cone, 3, g('greenhouse'));
     this.carrotTops = this.instanced(M.leafLight, cone, 3, g('greenhouse'));
     for (let i = 0; i < 3; i++) {
@@ -382,8 +412,7 @@ export class RoomProps {
       mesh(plant, boxGeometry, M.leaf, [0, 0.12, 0], [0.025, 0.24, 0.025]);
       mesh(plant, ballGeometry, M.leafLight, [0.05, 0.17, 0], [0.07, 0.025, 0.035]);
       mesh(plant, ballGeometry, M.leafLight, [-0.05, 0.22, 0], [0.07, 0.025, 0.035]);
-      const flower = mesh(plant, ballGeometry, M.yellow, [0, 0.27, 0], [0.05, 0.035, 0.05]);
-      flower.name = 'flower';
+      flowerHead(plant, this.potPlants.length);
       plant.visible = false; this.potPlants.push(plant); g('greenhouse').add(plant);
     }
     this.floorCan = this.makeCan(); this.floorCan.position.set(canSpot.x, 0, canSpot.z); g('greenhouse').add(this.floorCan);
@@ -475,7 +504,9 @@ export class RoomProps {
     mesh(group, cylinder, M.paper, [0, 0.01, 0], [0.3, 0.02, 0.3]);
     const meal = new THREE.Group(); meal.name = 'meal';
     mesh(meal, ballGeometry, M.meal, [0, 0.04, 0], [0.11, 0.05, 0.11]);
-    for (const [x, z, m] of [[-0.05, 0.04, M.tomato], [0.05, -0.03, M.carrot], [0.02, 0.06, M.leafLight]] as const) { const bit = mesh(meal, boxGeometry, m, [x, 0.08, z], [0.04, 0.03, 0.04]); bit.name = 'garden'; }
+    for (const [x, z, m, name] of [[-0.05, 0.04, M.tomato, 'tomato'], [0.05, -0.03, M.carrot, 'carrot'], [0.02, 0.06, horrorMaterials.corn, 'corn'], [-0.03, -0.05, M.leafLight, 'garden']] as const) {
+      const bit = mesh(meal, boxGeometry, m, [x, 0.08, z], [0.04, 0.03, 0.04]); bit.name = name === 'garden' ? 'garden' : `bit-${name}`;
+    }
     group.add(meal);
     if (!held) { const dirt = mesh(group, cylinder, M.dirty, [0.02, 0.022, 0.01], [0.14, 0.005, 0.1]); dirt.name = 'dirt'; }
     return group;
@@ -534,12 +565,20 @@ export class RoomProps {
     if (!clip || /carry-walk|put|show|serve/.test(clip)) {
       if (rooms.carried === 'picture') this.hold(this.heldPicture, p.facing, true, 0.05);
       if (rooms.carried === 'basket') { this.hold(this.heldBasket, p.facing, true, -0.2); this.showVeg(this.heldBasket, rooms.greenhouse.basket); }
-      if (rooms.carried === 'meal' || clip === 'carry-walk' || clip === 'put') { this.hold(this.heldMeal, p.facing, true, -0.02); this.showGarden(this.heldMeal, rooms.kitchen.mealGarden); }
+      if (rooms.carried === 'meal' || clip === 'carry-walk' || clip === 'put') { this.hold(this.heldMeal, p.facing, true, -0.02); this.showGarden(this.heldMeal, rooms.kitchen.mealGarden, rooms.kitchen.dish); }
     }
     if (clip === 'lift-basket') { this.hold(this.heldBasket, p.facing, true, -0.2); this.showVeg(this.heldBasket, rooms.greenhouse.basket); }
   }
   private showVeg(basket: THREE.Group, count: number) { for (let i = 0; i < 6; i++) basket.getObjectByName(`veg${i}`)!.visible = i < count; }
-  private showGarden(plate: THREE.Group, garden: boolean) { plate.traverse(child => { if (child.name === 'garden') child.visible = garden; }); }
+  /** A dish shows what went into it: a tomato, carrot or corn piece on top, and the soup's colour. */
+  private showGarden(plate: THREE.Group, garden: boolean, dish?: readonly string[]) {
+    plate.traverse(child => {
+      if (child.name === 'garden') child.visible = garden && !dish?.length;
+      if (child.name.startsWith('bit-')) child.visible = !!dish?.includes(child.name.slice(4));
+    });
+    const soup = plate.getObjectByName('meal')?.children[0] as THREE.Mesh | undefined;
+    if (soup) soup.material = dish?.length ? soupMaterial(dish) : M.meal;
+  }
 
   private updateStudy(view: PropView, clip: string, progress: number) {
     const { rooms, player: p, time } = view;
@@ -643,7 +682,16 @@ export class RoomProps {
   private updateGreenhouse(view: PropView, clip: string, progress: number) {
     const { rooms, time, player: p, timeline } = view;
     const gh = rooms.greenhouse;
-    this.tomatoes.count = gh.tomato;
+    this.tomatoes.count = gh.tomatoSick ? 0 : gh.tomato;
+    this.wilted.visible = !!gh.tomatoSick;
+    this.cobs.count = gh.corn ?? 3;
+    const flower = rooms.carried as string === 'flower' ? rooms.carriedFlower : null;
+    this.heldFlower.visible = !!flower;
+    if (flower) {
+      this.heldFlower.children.slice(1).forEach((head, i) => { head.visible = ['red', 'blue', 'yellow'][i] === flower; });
+      this.hold(this.heldFlower, p.facing, false, 0.05);
+      this.heldFlower.rotation.set(-0.3, p.facing, 0);
+    }
     const picking = (clip === 'pick' || clip === 'pull-carrot') && progress > 0.45 && progress < 0.85;
     this.carrots.count = this.carrotTops.count = gh.carrot;
     this.overgrowth.visible = !gh.trimmed || (clip === 'snip' && progress < 0.5);
@@ -659,6 +707,8 @@ export class RoomProps {
       const grow = 0.1 + 0.9 * smooth(age / 1.6);
       plant.scale.setScalar(stage >= 2 ? grow * (stage === 3 ? 1.35 : 1) : 0.3);
       plant.getObjectByName('flower')!.visible = stage === 3;
+      // The yellow bloom nods slightly, as if something in the room were watching it.
+      plant.rotation.z = stage === 3 ? Math.sin(time * 1.3 + i) * 0.06 : 0;
     });
     const happy = time - gh.wateredAt < 2.5 ? Math.sin((time - gh.wateredAt) * 8) * 0.04 * (1 - (time - gh.wateredAt) / 2.5) : 0;
     this.overgrowth.scale.set(1, 1 + happy, 1);
@@ -760,10 +810,10 @@ export class RoomProps {
     this.plate.visible = k.plate !== 'carried' && !(clip === 'carry-walk' || clip === 'put');
     this.plateMeal.visible = k.plate === 'cooked' && !(clip === 'eat-seat' && progress > 0.75);
     if (clip === 'eat-seat' && k.plate === 'cooked') this.plateMeal.scale.setScalar(1 - smooth((progress - 0.15) / 0.6) * 0.8); else this.plateMeal.scale.setScalar(1);
-    this.showGarden(this.plate, k.mealGarden);
+    this.showGarden(this.plate, k.mealGarden, k.dish);
     this.plateDirt.visible = k.plate === 'dirty';
     const pickingUp = clip === 'reach' && !['open', 'drop'].includes(view.timeline?.verb ?? '') && progress > 0.4;
-    if (clip === 'serve' || pickingUp) { this.hold(this.heldMeal, p.facing, true); this.showGarden(this.heldMeal, k.mealGarden); this.plate.visible = false; }
+    if (clip === 'serve' || pickingUp) { this.hold(this.heldMeal, p.facing, true); this.showGarden(this.heldMeal, k.mealGarden, k.dish); this.plate.visible = false; }
     // The cup is lifted to drink; the juice level drops and refills.
     // Room groups sit at the origin, so a hand's world position places the cup directly.
     const drinking = clip === 'drink-seat' && progress > 0.25 && progress < 0.9;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FRONT_DOOR, OBJECTS, type Area } from '../data/world';
 import { CLOCK_HOUR } from '../data/puzzles';
 import type { RoomState } from '../sim/deeds';
-import { ballGeometry, boxGeometry, materials, mesh, ringGeometry } from './kit';
+import { ballGeometry, boxGeometry, materials, mesh } from './kit';
 import { roomMaterials as M } from './rooms';
 
 const obj = (id: string) => OBJECTS.find(o => o.id === id)!;
@@ -21,7 +21,7 @@ export function paper(parent: THREE.Object3D, w: number, h: number, lines: numbe
   return sheet;
 }
 
-export interface PuzzleView { rooms: RoomState; lockedDoorOpen: boolean }
+export interface PuzzleView { rooms: RoomState; lockedDoorOpen: boolean; time: number }
 
 /** Things whose look follows the puzzle state: doors and lids that open, notes that appear, the big key. */
 export class PuzzleProps {
@@ -31,8 +31,7 @@ export class PuzzleProps {
   private lid = new THREE.Group();
   private chestNote: THREE.Group;
   private safeDoor = new THREE.Group();
-  private bigKey = new THREE.Group();
-  private opening = { front: 0, chest: 0, safe: 0 };
+  private opening = { front: 1, chest: 0, safe: 0 };
 
   constructor(groups: Map<Area, THREE.Group>) {
     const hall = groups.get('hallway')!;
@@ -84,19 +83,13 @@ export class PuzzleProps {
     for (const dx of [-0.09, 0, 0.09]) mesh(this.safeDoor, boxGeometry, M.ivory, [safe.width / 2 - 0.03 + dx, safe.height * 0.62, 0.075], [0.06, 0.07, 0.012]);
     mesh(this.safeDoor, boxGeometry, M.black, [safe.width - 0.16, safe.height * 0.4, 0.07], [0.04, 0.16, 0.03]);
     dog.add(this.safeDoor);
-    // The big key: bigger and older than the storage key.
-    const key = obj('big-key');
-    mesh(this.bigKey, ringGeometry, brass, [-0.1, 0, 0], [1.1, 1.1, 1.1]);
-    mesh(this.bigKey, boxGeometry, brass, [0.06, 0, 0], [0.24, 0.035, 0.035]);
-    for (const dx of [0.12, 0.17]) mesh(this.bigKey, boxGeometry, brass, [dx, -0.04, 0], [0.025, 0.06, 0.03]);
-    this.bigKey.position.set(key.x, key.height - 0.04, key.z);
-    this.bigKey.rotation.x = -0.4;
-    dog.add(this.bigKey);
   }
 
   update(view: PuzzleView, dt: number) {
     const p = view.rooms.puzzle, ease = Math.min(1, dt * 3);
-    this.opening.front += ((p.escaped ? 1 : 0) - this.opening.front) * ease;
+    // The player has just come in: the doors stand open on daylight, then slam shut (0.4 s) and stay sealed.
+    const open = view.time < 0.4 ? 1 : 0;
+    this.opening.front = open ? 1 : Math.max(0, this.opening.front - dt * 7);
     this.opening.chest += ((p.opened.includes('chest') ? 1 : 0) - this.opening.chest) * ease;
     this.opening.safe += ((p.opened.includes('safe') ? 1 : 0) - this.opening.safe) * ease;
     this.leaves.forEach((leaf, i) => { leaf.rotation.y = (i === 0 ? 1 : -1) * this.opening.front * 1.45; });
@@ -106,6 +99,5 @@ export class PuzzleProps {
     this.chestNote.visible = p.opened.includes('chest');
     // Swings to the left, away from where the player stands to look inside.
     this.safeDoor.rotation.y = -this.opening.safe * 2.3;
-    this.bigKey.visible = p.opened.includes('safe') && !p.bigKey;
   }
 }
