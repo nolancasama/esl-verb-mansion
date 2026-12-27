@@ -241,7 +241,7 @@ export function buildRoom(area: Area): RoomShell {
   const q = new Quads(), qe = new Quads(), b = new RoomBuilder(), be = new RoomBuilder();
   const plaques: THREE.BufferGeometry[] = [], pools: THREE.BufferGeometry[] = [];
   // Ornament (mouldings, frames, curtains, plaques) is drawn only for the room the player is in.
-  const bo = new RoomBuilder(), detail = new THREE.Group();
+  const bo = new RoomBuilder(), bc = new RoomBuilder(), detail = new THREE.Group();
   detail.name = 'detail'; shell.add(detail);
   const style = M.walls[r.walls], H = r.ceiling, glassRoom = r.walls === 'glass';
   const trim = r.rank === 0 ? M.trimService : r.rank === 2 ? M.trimLight : M.trimDark;
@@ -290,7 +290,7 @@ export function buildRoom(area: Area): RoomShell {
     const along = (line.a0 + line.a1) / 2, len = line.a1 - line.a0;
     const capY = south ? CUT : H;
     const capPos = line.axis === 'x' ? [along, capY + .03, line.c - line.facing * .07] : [line.c - line.facing * .07, capY + .03, along];
-    b.box(M.cap, capPos, line.axis === 'x' ? [len + .16, .06, .3] : [.3, .06, len + .16]);
+    (south ? bc : b).box(M.cap, capPos, line.axis === 'x' ? [len + .16, .06, .3] : [.3, .06, len + .16]);
     // Baseboard, chair rail at the wainscot, and a crown moulding (not on the glass house or the cutaway wall's top).
     const strip = (builder: RoomBuilder, material: THREE.Material, y: number, h: number, depth: number, from = line.a0, to = line.a1) => {
       const mid = (from + to) / 2, l = to - from;
@@ -384,6 +384,8 @@ export function buildRoom(area: Area): RoomShell {
   if (area === 'hall') buildStaircase(b, q);
   // Structure (caps, staircase, balcony) is drawn for the room and for neighbours seen through a north doorway.
   const structure = new THREE.Group(); structure.name = 'structure'; shell.add(structure);
+  // The cap on top of the cutaway wall exists only in the room view (through the eyes that wall is whole).
+  const cutaway = new THREE.Group(); cutaway.name = 'cutaway'; shell.add(cutaway); bc.finish(cutaway, false);
   q.finish(shell); b.finish(structure, false); bo.finish(detail, false); qe.finish(eyes, false); be.finish(eyes, false);
   if (plaques.length) detail.add(new THREE.Mesh(mergeGeometries(plaques)!, atlas.material));
   if (pools.length) { const moon = new THREE.Mesh(mergeGeometries(pools)!, M.moon); moon.renderOrder = 3; detail.add(moon); }
@@ -408,7 +410,6 @@ function buildStaircase(b: RoomBuilder, q: Quads) {
     const top = rise * (i + 1), z = s.bottom - depth * (i + .5);
     b.box(M.stair, [s.x, top / 2, z], [s.width, top, depth]);
     b.box(M.runner, [s.x, top + .006, z], [s.width * .6, .012, depth * .98]);
-    b.box(M.gold, [s.x, top + .012, z + depth / 2 - .02], [s.width * .6, .012, .025]);
   }
   // Stringers, balusters and handrails on both sides of the flight.
   for (const side of [-1, 1]) {

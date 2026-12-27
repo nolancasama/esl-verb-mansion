@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const cube = new THREE.BoxGeometry(1, 1, 1);
 const sphere = new THREE.SphereGeometry(1, 8, 6);
@@ -57,8 +58,8 @@ export class HumanRig {
     this.root.add(this.body);
     part(this.body, shirt, [0.4, 0.43, 0.25], [0, 0.25, 0]);
     part(this.body, palette.skin, [0.29, 0.31, 0.28], [0, 0.61, 0]);
-    part(this.body, hair, [0.32, 0.12, 0.30], [0, 0.79, -0.01]);
-    part(this.body, hair, [0.32, 0.22, 0.08], [0, 0.66, -0.14]);
+    // Hair (top and back) is one mesh: one draw per character.
+    this.body.add(new THREE.Mesh(mergeGeometries([cube.clone().scale(0.32, 0.12, 0.30).translate(0, 0.79, -0.01), cube.clone().scale(0.32, 0.22, 0.08).translate(0, 0.66, -0.14)])!, hair));
     // Two eyes share one inexpensive geometry / draw call.
     const eyes = new THREE.InstancedMesh(cube, palette.eyes, 2);
     const matrix = new THREE.Matrix4();

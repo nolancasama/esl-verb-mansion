@@ -449,7 +449,7 @@ export class HorrorProps {
     hall.add(this.vines);
     // The seal on the inside of the front door: a slowly turning purple sigil, and a few vines.
     const fx = FRONT_DOOR.x, fz = FRONT_DOOR.z;
-    this.seal.position.set(fx, 1.2, fz - 0.16);
+    this.seal.position.set(fx, 1.2, fz - 0.095); // on the door, behind the paper sign
     this.seal.rotation.y = Math.PI;
     mesh(this.seal, new THREE.RingGeometry(0.42, 0.47, 40), H.curse, [0, 0, 0], [1, 1, 1]);
     mesh(this.seal, new THREE.RingGeometry(0.25, 0.28, 6), H.curse, [0, 0, 0.002], [1, 1, 1]);

@@ -281,6 +281,12 @@ describe('movable box and real height puzzle', () => {
     assertSafe(sim, 'walking off the box');
   });
 
+  it('never leaves the player stuck after stepping off the shelf and box at an angle', () => {
+    const sim = new Mansion(); closeBox(sim); command(sim, 'climb platform'); command(sim, 'get key');
+    walkTo(sim, 'gallery');
+    expect(sim.snapshot().area).toBe('gallery');
+  });
+
   it('a running physical jump can land on the box', () => {
     const sim = new Mansion(); sim.place('storage', ...legacy('storage', 14.4, -4.25));
     sim.move(0, -1); sim.step(.08); sim.move(0, 0); sim.submit('jump');

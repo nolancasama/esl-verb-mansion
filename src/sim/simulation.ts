@@ -705,9 +705,12 @@ export class Mansion {
     } else npc.clip = 'idle';
   }
   private translate(dx: number, dz: number): void {
-    const objects = this.objects();
-    if (clearAt(this.player.x + dx, this.player.z, this.player.y, objects)) this.player.x += dx;
-    if (clearAt(this.player.x, this.player.z + dz, this.player.y, objects)) this.player.z += dz;
+    const objects = this.objects(), y = this.player.y;
+    // Landing beside an edge can leave the body overlapping a box by a few centimetres: let it step out.
+    const stuck = !clearAt(this.player.x, this.player.z, y, objects);
+    const free = (x: number, z: number) => clearAt(x, z, y, objects) || (stuck && clearAt(x, z, y, objects, undefined, PHYSICS.radius * .5));
+    if (free(this.player.x + dx, this.player.z)) this.player.x += dx;
+    if (free(this.player.x, this.player.z + dz)) this.player.z += dz;
     else if (dz < 0 && this.rooms.puzzle.stairsOpen && Math.abs(this.player.x - STAIRCASE.x) < STAIRCASE.width / 2 && this.area === 'hall' && this.player.z < STAIRCASE.bottom + 1) {
       const line = '上は まだ くらくて すすめない……。';
       if (this.lastRemark !== line) this.remark(line, 'refused');

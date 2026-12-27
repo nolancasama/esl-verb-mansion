@@ -8,21 +8,41 @@ lists or suggests verbs. The player should think 「この英語を入力した�
 Rough prototype: prove the discovery gameplay. Plain low-poly primitives are
 fine. Behaviour, readable animation and funny reactions matter more than looks.
 
-## World
-One continuous layout: a hallway running along X with eight rooms, each joined by a real doorway.
-North side, west to east: study, sitting, dog, storage. South side: greenhouse, kitchen, aquarium, music
-(door centres x -8, 0, 8, 16 on both sides). The camera always looks north; a south room's far wall holds its door,
-and its near wall is cut low. Doors swing open automatically as the player approaches. All rooms are open from the start.
-The player physically walks between rooms. A small locked closet door sits in the hallway, and the sealed front door
-is in the hallway's north wall at x -4. A big clock on the same wall is stopped at 7:00. The hallway runs on east of the
-rooms to x 23.5, where the gated main staircase leads up (phase 2); the cellar door at x 12 leads down (the monster's lair).
-Fixed elevated angled camera per area, looking north, easing between areas; no
-manual control. The wall between the camera and the active room is cut away (low)
-so it never hides the player. Only the active area (plus the neighbour during a transition) is drawn.
-Room state (box position, dog location, key, opened door, seats, and the newer rooms' state: notebook, picture, tank dirt,
-harvest, radio, meal, carried item, invited guest, documents read, clues, opened locks, big key) persists while
-the page is open. Nothing is saved across reloads.
+## World (architecture redesigned 2026-12-27; data `src/data/architecture.ts`)
+An original late-Victorian mansion with gothic touches, on one ground floor, built from data: rooms are rectangles with
+a floor, ceiling height, floor material, wall finish and rank (grand, family, service); connections are openings in the
+wall line two rooms share (door, double door, arch, grand arch, glass door, service door), each with its walkable points,
+height, optional lock and monster access. Navigation, collision, door leaves, walls and cameras all derive from it.
 
+```
+                        REAR (north)
+   STORAGE ─(bolt)─ KITCHEN ─ GREENHOUSE (glass, projects north)
+      │               │            │ (overgrown until the gardener is back)
+   DOG ROOM ── SERVICE PASSAGE ── AQUARIUM          cellar door: service passage north wall
+      │          ║        ║        │
+    STUDY ─── GRAND STAIR HALL ─── MUSIC SALON      staircase + balcony at the hall's north end
+      │          │                 │
+   SITTING ──────┘   FOYER ──── GALLERY             sitting = safe room (doors to the hall and the study)
+                       ║ front door (sealed)
+```
+Rooms vary: the foyer (marble, columns, chandelier) opens through a grand arch into the double-height hall (8 m, marble,
+a carpeted staircase rising north to a balcony round three sides, upstairs doorways dark for now). Family rooms are
+panelled or papered with parquet or carpet; the service wing is plaster, stone, tiles and flagstones with lower
+ceilings; the greenhouse is a glass conservatory on brick. Doorway plaques show (as pictures) where each door leads.
+Loops: hall-study-dog-service-hall, hall-music-aquarium-service-hall, service-kitchen-greenhouse(-aquarium), kitchen-storage-dog,
+foyer-gallery-music-hall-foyer. Two locked shortcuts open with play: the storage-kitchen bolt (drawn from inside the storage
+room, `open`) and the greenhouse-aquarium glass door (overgrown until the gardener is restored). The sitting room is never on
+the monster's routes.
+The player starts inside the front door; it slams and seals. The stopped clock (7:00) stands in the hall; the sock-king closet
+is in the gallery's east wall. Room state persists while the page is open; nothing is saved across reloads.
+
+### Fixed cameras
+Each room has one or more camera zones (`CAMERAS`): a perspective camera placed beyond the room's south wall, high, looking
+roughly north (yaw within about 25 degrees), so the arrow keys keep their screen meaning everywhere. The hall and the music
+salon have two zones each (front and back); the camera eases between zones and rooms. The south (camera-side) wall is drawn
+as a low cutaway; every other wall is full height. Rooms beside or behind the active one are drawn as plain shells under a
+dark veil (no furniture), so the house reads as one building; rooms in front are not drawn, and nothing on the camera side of
+the cutaway line is drawn. Through the eyes (`look`, `read`, `hide`) the room is whole: full cutaway wall and ceiling.
 ## Controls
 - Arrows or WASD walk when the command box is not focused.
 - Enter focuses the box; Enter submits and gives movement back at once. Esc, or
@@ -44,7 +64,7 @@ First success: counter +1, short chime, the verb shown briefly, English pronunci
 (speechSynthesis en-US, silently skipped if missing), added to that room's collection.
 Repeats still animate, no count. All found: small confetti celebration, play continues.
 Hidden discoveries: distinct sound and gold effect, listed with ★ in the collection, never change
-the counter. Never reveal how many exist. The hallway has no normal counter (hide it).
+the counter. Never reveal how many exist. The foyer, hall, gallery and service passage have no normal counter (hide it).
 The collection panel shows only found verbs, by room, with Japanese gloss and replay-sound button.
 
 | Room | Normal | Hidden |
@@ -57,7 +77,8 @@ The collection panel shows only found verbs, by room, with Japanese gloss and re
 | Greenhouse | water, grow, cut, pick | carry (the full basket, into the kitchen) |
 | Music | turn on, listen, sing, dance, play | invite (a sitting-room person, who walks in) |
 | Kitchen | cook, eat, drink, wash, cut, mix | serve (a cooked meal, to a person) |
-| Hallway | - | open (locked door, with the key) |
+| Gallery | - | open (the sock-king closet, with the storage key) |
+| Hall | - | open (the stair gate, chapter end) |
 
 ### Sitting room: two NPCs in conversation, several chairs, small table, decoration
 - talk: walk to one NPC, face to face; that NPC turns and both gesture with speech bubbles.
@@ -94,7 +115,7 @@ hand reach for the key is ~1.6 m above the feet and ~0.8 m sideways.
 - jump: a physical jump; with a movement direction held just before (or facing a near box) it carries forward.
 - get: checks the real 3D distance. Too far: stretch up, 「高すぎて手が届かない……。」. Reachable from the platform, and
   from the top of a box placed close to the key. Key is kept and shown as a small icon.
-- In the hallway, "open" on the small locked door without the key: rattles, 「カギがかかっている。」. With the key: it opens on a tiny
+- In the gallery, "open" on the small locked closet without the key: rattles, 「カギがかかっている。」. With the key: it opens on a tiny
   closet with a silly surprise, hidden discovery.
 
 ### Newer rooms (data-driven "deeds" in `src/sim/deeds.ts`)
@@ -123,11 +144,11 @@ A sign on the sealed front door (in English, from the children) asks for help an
 - **Locks** are three-digit dials (`open`/`turn` the chest or safe). Click or type digits, arrows select/turn, Space pulls.
   A correct code opens at once; a wrong pull only rattles. No penalties, no attempt limits.
 - **Chain** (clues may be found in any order, nothing can be lost or used up):
-  front-door sign -> study note (the storage key) -> existing storage key opens the hallway closet -> closet note: numbers behind
+  front-door sign -> study note (the storage key) -> existing storage key opens the gallery closet -> closet note: numbers behind
   the fish, glass dirty -> `clean` the aquarium, `look` -> 5 1 8 opens the music-room chest -> chest note: three questions
   (What time is it? / How many red books are in the study? / How many chairs are in the sitting room?) -> 7 4 3 opens the
   dog-room safe -> Ken's letter about his mother's soup (see "Cursed inhabitants").
-- Locks give no verb credit. Opening the stair gate is a hallway discovery ("open"), as the closet is.
+- Locks give no verb credit. Opening the stair gate is a hall discovery ("open"); the closet is a gallery one.
 
 ## Cursed inhabitants and survival horror (phase 1 built; phases 2-3 designed)
 A monster lives in the mansion. Its power comes from a machine hidden in the house's architecture (phase 3). It changed the
@@ -172,24 +193,25 @@ Japanese whispers, never a meter. Stages are reached once and never lost.
 
 ### The way on (phase 1 goal)
 The front door stays sealed (`open`: 「びくとも しない……。ふしぎな ちからで とじられている。」). The main staircase is behind a
-gate at the east end of the hallway (x 21.5, the hallway now ends at x 23.5), covered in cursed vines. Opening it needs:
+gate at the foot of the grand staircase in the hall, covered in cursed vines. Opening it needs:
 - the vines cut: `cut` (or pull/pick/clear) at the vines with the restored gardener within 4 m -> he cuts them. Alone: 「かたくて
   きれない……。すぐに のびてくる。」
 - the stairs key (`puzzle.bigKey`): the restored chef gives it (she hid it from the monster).
-`open` the gate (hallway hidden discovery "open", like the closet) -> chapter 1 ends: an end card (restored people, verbs found),
+`open` the gate (hall hidden discovery "open") -> chapter 1 ends: an end card (restored people, verbs found),
 play continues; the stairs beyond stay closed for phase 2 (「上は まだ くらくて すすめない……」).
 Dependency graph (any order where arrows allow): door sign / old book -> (A) study note -> storage key -> closet -> aquarium numbers
 -> chest -> clock note -> safe -> Ken's letter. (B) diary -> `come` the dog -> greenhouse -> flowers -> gardener -> tomatoes
 + vines. (C) letter (or a guess) + tomatoes + carrots -> soup -> chef -> stairs key. Gate = vines (B) + key (C).
 
 ### Monster (data `src/data/monster.ts`, logic `src/sim/monster.ts`)
-One monster with a physical position. It sleeps below the house and comes up only through the cellar door in the hallway
-(x 12, between the dog room and the storage room). It is never placed near the player.
+One monster with a physical position. It sleeps below the house (under the kitchen) and comes up only through the cellar door
+in the service passage. It is never placed near the player. It routes through the doorway graph (open doors only, never the
+sitting room) and around furniture inside rooms.
 - **Wakes** the first time the storage key is taken, or after 240 s, whichever is first: a rumble and 「……どこかで、なにかが
   目を さました。」. First rest 20 s.
-- **Cycle:** rest below (gentle 55-85 s) -> emerge -> patrol 2-3 rooms (never the sitting room) through hallway and doorways,
+- **Cycle:** rest below (gentle 55-85 s) -> emerge -> patrol 2-3 rooms (never the sitting room) through the doorways,
   lingering and looking around in each -> back down. A patrol may pick the player's current room first (still walked to).
-- **Senses.** Sight: same area (in the hallway also within 9 m along it), within range and view cone, player not hidden. Seen for
+- **Senses.** Sight: same room (walls block it; it loses you round a corner), within range and view cone, player not hidden. Seen for
   `notice` seconds -> `alert` ("!", growl, `alertPause` reaction window) -> chase. Hearing: noises (`NOISE`, metres along
   walkable routes) make it `investigate` the spot. It is not omniscient: no sight through walls, no knowledge of hidden players.
 - **Chase** at `chase` speed (gentle 1.9 m/s < walking 2.5). Out of sight for `lose` s -> `search` the last known place: walk
@@ -221,20 +243,23 @@ One monster with a physical position. It sleeps below the house and comes up onl
   that draws it to the music room (a distraction).
 
 ### Hiding places
-Hallway: coat closet (west end) and, once unlocked, the sock-king closet. Study: under the desk. Sitting: behind the curtain.
+Foyer: coat closet. Hall: display cabinet under the balcony. Gallery: curtained alcove and, once unlocked, the sock-king closet.
+Service passage: linen cupboard. Study: under the desk. Sitting: behind the curtain.
 Dog room: cupboard. Storage: wooden chest. Greenhouse: thick bush. Kitchen: pantry. Aquarium: locker. Music: instrument closet.
-The hiding view renders the live room (and the hallway beyond a north room's door) with an obstruction matching the place:
+The hiding view renders the live room (and the rooms beyond its doorways) with an obstruction matching the place:
 slats, a door gap, the desk's underside, a lid slit, curtain folds or leaves.
 
 ### Phases 2 and 3 (design; not built)
-- **Phase 2, first floor.** Main staircase (gate at hallway x 21.5) to a portrait gallery with master bedroom, child's
+- **Phase 2, first floor** (footprint in `PLANNED`, around the balcony; nothing above the hall's void or the glass roof).
+  Main staircase (gate in the hall) to the landing and balcony, with master bedroom (over the sitting room), child's
   bedroom (music book), guest bedroom (silver telescope), bathroom (dirty mirror: `clean` reveals a symbol), art studio (the
   living portrait: `draw` and `show` a picture of the family from colour/shape choices: "My son has a blue hat. My daughter
   has a red dress."), private archive (documents about the curse and the machine). Musician ghost: the music book, the music
   room, `play`/`sing` together -> restored; she can play to distract or slow the monster. Scientist goldfish (the one fish that
   behaves oddly): `clean`, `look`, research journal, show the telescope. Monster uses the stairs. Rooms get `floor: 1`.
-- **Phase 3, basement.** Boiler room (under the kitchen), pump room (under the aquarium), workshop, laboratory, central chamber
-  (the machine). Service stairs from the kitchen; the cellar door. Each restored person works one part (plants, heat, resonance,
+- **Phase 3, basement** (footprint in `PLANNED`, under the main block): boiler room (under the kitchen), pump room (under the
+  aquarium), workshop (under the service wing), laboratory (under the music salon), central chamber (under the hall: the
+  machine). Reached by the cellar stairs from the service passage. Pipes, shafts and roots tie them to the rooms above. Each restored person works one part (plants, heat, resonance,
   symbols, controls); the player directs them in English and makes the final action. Sunlight returns; everyone leaves together.
 
 ### Testing
@@ -262,9 +287,13 @@ whole list, no sentences, nothing about the room.
 
 ## Technical
 TypeScript, Vite, three.js. No other runtime deps, no network requests, no CDN, no webfonts, no asset files:
-geometry from primitives, sound from WebAudio. Target 1366x768 school Chromebooks (Intel N100, 4 GB): pixel ratio capped at 1,
+geometry from primitives and canvas-generated textures (floors, wallpaper; the doorway plaques use the system emoji font),
+sound from WebAudio. Target 1366x768 school Chromebooks (Intel N100, 4 GB): pixel ratio capped at 1,
 under ~120 draw calls and ~60k triangles per view, at most one shadow light with a small map or blob shadows, no post-processing.
-Fixed-timestep simulation separate from rendering, so it is testable without WebGL.
+Fixed-timestep simulation separate from rendering, so it is testable without WebGL. Architecture is batched per material per
+room (walls as merged quads with world-space UVs, details instanced); mouldings, frames and chandeliers are drawn only for the
+active room; only furniture and the player cast shadows. Routing is a graph search over doorways plus a small grid search
+inside a room, string-pulled, shared by the player's approaches, the dog, guests, allies and the monster.
 
 Layers (separate modules): command parsing, target selection, eligibility, approach positioning, character animation,
 object state, NPC/dog reactions, discovery registry (normal and hidden), contextual remarks. Rooms, objects, capabilities

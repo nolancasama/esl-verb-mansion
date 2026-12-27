@@ -263,7 +263,7 @@ export class MansionView {
     this.scene.add(group);
     const { shell, eyes } = buildRoom(area);
     const detail = shell.getObjectByName('detail')!;
-    if (area === 'hall') { addStairRails(shell.getObjectByName('structure') as THREE.Group); detail.add(chandelier(0, 5.6, -1.6, 1.4)); }
+    if (area === 'hall') { addStairRails(shell.getObjectByName('structure') as THREE.Group); detail.add(chandelier(0, 6.6, -1.6, 1.4)); }
     if (area === 'foyer') detail.add(chandelier(0, 4.1, 5, 1));
     if (area === 'music') detail.add(chandelier((room.x1 + room.x2) / 2, 4.2, -1.2, 1));
     if (area === 'gallery') detail.add(chandelier(8.4, 3.1, 4.5, .7));
@@ -376,6 +376,7 @@ export class MansionView {
       shell.visible = this.shown(area) || (this.neighbours(snapshot.area).includes(area) && (behind || eyesOpen));
       this.dimmers.get(area)!.visible = shell.visible && !this.shown(area) && !eyesOpen && !this.overview;
       shell.getObjectByName('detail')!.visible = this.shown(area) || this.overview || eyesOpen;
+      shell.getObjectByName('cutaway')!.visible = !eyesOpen && (this.shown(area) || this.overview);
       shell.getObjectByName('structure')!.visible = this.shown(area) || this.overview || eyesOpen || r.z2 <= active.z1 + 1e-6;
     }
     this.updateCamera(snapshot, dt);

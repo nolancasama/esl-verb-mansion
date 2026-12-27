@@ -169,3 +169,37 @@ phases 2-3 kept as design in `SPEC.md`. Changes made while reviewing it:
   stalls a frame (a stall made a held arrow key overshoot a doorway in testing).
 - **こわさ is remembered per device** (localStorage) and `?monster=` overrides it; progress itself is still never saved.
   Browser specs boot with `monster=off` unless a spec is about the monster.
+
+## 2026-12-27 - Architectural redesign (user plan "Major Architectural and Visual Redesign")
+The user's plan was accepted: the straight hallway with eight identical rooms is replaced by an original Victorian/Edwardian
+mansion around a grand stair hall, built from generic room and doorway data. Decisions taken while implementing it:
+- **The user asked Claude to do all of it directly** (no delegation) for this redesign.
+- **Plan as given, with the diagram's adjacencies.** Storage / kitchen / greenhouse at the rear; dog room / service passage /
+  aquarium; study / grand hall / music salon; sitting room / foyer / gallery at the front. The sitting room connects to the hall
+  and the study only, so it is never on the monster's routes. Rejected: swapping greenhouse and storage to put the dog room by
+  the garden (the aquarium's water and the kitchen's harvest both want the greenhouse where it is).
+- **Every room keeps its old furniture layout, moved as a block** (one offset per room, `src/sim/legacy.ts`), and new
+  architecture and furnishings fill the larger rooms. This kept every tested puzzle relationship (box, platform, key reach,
+  chairs, red books, aquarium digits) exact. Only a few things moved on their own: the dog shelf and diary (a doorway), the
+  pantry and locker (back to walls), the salon sofa (it blocked the gallery arch), the storage crate (a box-rescue corner).
+- **Locked shortcuts as solid objects in the doorway** (`bolted`, `thicket`), present until opened. Collision needs no
+  lock state, and routing asks `passableFor(rooms)`. The storage-kitchen bolt opens from the storage side; the
+  greenhouse-aquarium door is overgrown until the gardener is restored.
+- **Hidden "open" splits** into the gallery (sock-king closet) and the hall (stair gate), since the hallway is gone.
+- **One global camera orientation** (all cameras look roughly north) so arrow keys never change meaning. Perspective cameras
+  outside each room's south wall replace the orthographic hallway camera; the camera-side wall is a cutaway. Rejected: cameras
+  looking south at the front door (reverses the controls); the door's slam is heard and shown by its leaves, its sealing
+  light on the floor, the remark, and the first-person view.
+- **Neighbouring rooms are drawn as dimmed shells** (floor and walls only, under a dark veil), so the house reads as one
+  building rather than floating dollhouse rooms; rooms in front of the camera and anything beyond the cutaway line are not
+  drawn. Their mouldings and furniture are not drawn, which keeps the draw budget.
+- **Textures are generated on canvases at start-up** (marble, herringbone parquet, carpet, damask, flagstone, brick, tile).
+  Still no asset files. Doorway plaques use the system emoji font as pictures of the room beyond.
+- **Draw-call budget kept (<= 120)** by batching walls into merged quads per material, baking static props, drawing
+  ornament only for the active room, and letting only furniture and the player cast shadows (the monster's dark aura is its
+  shadow). Headroom is small (the hall with the monster reaches 120); new detail must be batched.
+- **The storage shelf is a "rack"**: the study note calls the platform "the shelf", so no other storage object may be a shelf.
+- **Bug found while testing:** stepping off the box at an angle could leave the player overlapping it and frozen. Moving out
+  of a slight overlap is now allowed (half-radius check).
+- **Upper floor and basement are planned as data only** (`PLANNED`), not built: nothing over the hall's double height or the
+  glass roof.

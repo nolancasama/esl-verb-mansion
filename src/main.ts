@@ -77,6 +77,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) clear
 
 let previousTime = performance.now();
 let autopilot: { x: number; z: number }[] = [];
+let autopilotGoal = { x: 0, z: 0 }, autopilotBest = Infinity, autopilotStall = 0;
 let inspecting = false;
 function frame(now: number): void {
   const dt = Math.min((now - previousTime) / 1000, 0.1);
@@ -93,8 +94,15 @@ function frame(now: number): void {
   // Test autopilot (?test=1 only): walk the real movement input along the planned route.
   if (autopilot.length && !x && !z) {
     const p = mansion.snapshot().player;
-    while (autopilot.length && Math.hypot(autopilot[0].x - p.x, autopilot[0].z - p.z) < 0.06) autopilot.shift();
-    if (autopilot.length) { const d = Math.hypot(autopilot[0].x - p.x, autopilot[0].z - p.z); x = (autopilot[0].x - p.x) / d; z = (autopilot[0].z - p.z) / d; }
+    while (autopilot.length && Math.hypot(autopilot[0].x - p.x, autopilot[0].z - p.z) < 0.06) { autopilot.shift(); autopilotBest = Infinity; }
+    if (autopilot.length) {
+      const d = Math.hypot(autopilot[0].x - p.x, autopilot[0].z - p.z);
+      // No progress for half a second (blocked, or the route was planned from on top of something): plan again from here.
+      if (d < autopilotBest - .01) { autopilotBest = d; autopilotStall = 0; } else if ((autopilotStall += dt) > .5) {
+        autopilot = mansion.planRoute(autopilotGoal.x, autopilotGoal.z); autopilotBest = Infinity; autopilotStall = 0;
+      }
+      if (autopilot.length) { const n = Math.hypot(autopilot[0].x - p.x, autopilot[0].z - p.z) || 1; x = (autopilot[0].x - p.x) / n; z = (autopilot[0].z - p.z) / n; }
+    }
   }
   mansion.move(x, z); mansion.step(dt); consumeEvents();
   const snapshot = mansion.snapshot();
@@ -115,7 +123,7 @@ const seam = {
       view?.update(snapshot, 0); ui.update(snapshot, view ? position => view!.project(position) : undefined);
     },
     /** Walk to a point with the movement input along the simulation's own route (doorways, around furniture). */
-    walkTo: (x: number, z: number) => { clearMovement(); autopilot = mansion.planRoute(x, z); return autopilot.length; },
+    walkTo: (x: number, z: number) => { clearMovement(); autopilotGoal = { x, z }; autopilotBest = Infinity; autopilotStall = 0; autopilot = mansion.planRoute(x, z); return autopilot.length; },
     walking: () => autopilot.length > 0,
     /** Evidence only: look down on the whole ground floor. */
     overview: (on: boolean) => { if (view) view.overview = on; const snapshot = mansion.snapshot(); view?.update(snapshot, 0); },
