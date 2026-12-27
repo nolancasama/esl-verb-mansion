@@ -19,3 +19,22 @@ test("every active area stays within the primitive-rendering budgets", async ({ 
     expect(info.triangles, `${area}: triangles (${info.renderer})`).toBeLessThanOrEqual(60_000);
   }
 });
+
+test("the busiest scenes with the monster stay within budget, room view and hiding view", async ({ page }) => {
+  await boot(page, "gentle");
+  for (const [area, x, z, mx, mz] of [["greenhouse", -8, 1.5, -8.4, 5.4], ["kitchen", 0, 1.5, 0.6, 5.6], ["hallway", 4, -1.4, 7, -1.5]] as const) {
+    await place(page, area, x, z);
+    await page.evaluate(m => window.__mansion.monster?.(m), { area, x: mx, z: mz });
+    await page.evaluate(() => window.__mansion.step?.(0.2));
+    let previous = "", stable = 0;
+    await precondition(page, `${area} with the monster settles`, state => {
+      const signature = `${state.area}:${state.render.calls}:${state.render.triangles}`;
+      stable = signature === previous ? stable + 1 : 0;
+      previous = signature;
+      return state.area === area && stable >= 5 && state.render.calls > 0 && state.monster?.area === area;
+    });
+    const info = (await snapshot(page)).render;
+    expect(info.calls, `${area} + monster: draw calls`).toBeLessThanOrEqual(120);
+    expect(info.triangles, `${area} + monster: triangles`).toBeLessThanOrEqual(60_000);
+  }
+});

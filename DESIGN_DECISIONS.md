@@ -153,3 +153,19 @@ phases 2-3 kept as design in `SPEC.md`. Changes made while reviewing it:
 - **Patrol and reactions.** Patrols rotate deterministically. A repeating noise at the same spot does not restart an
   investigation. The alert pause gives the player time to react before a catch. Opening the gate ends patrols for this
   chapter. An early command keeps its feedback when the opening slam plays.
+- **Night mood, not a colour-graded horror filter.** The rooms stay brightly lit dioramas (labels and objects must stay
+  readable for children) floating in dark blue night; fear comes from the monster, the vignette and sound. Rejected: dimming
+  the rooms or fog, which hid the very details students must read.
+- **Monster look:** a tall stooped shadow in a ragged cloak with long arms and two warm amber eyes that turn red when it
+  notices you; no mouth or teeth. It ducks under door lintels. The ghost wears a wisp of a cook's hat and the scarecrow the
+  gardener's straw hat, so the cursed form already hints at who they were.
+- **First-person walls.** The diorama rooms' cut-away walls and missing ceilings are completed only while seeing through the
+  eyes (look, read, hide), and from a north room the hallway beyond the door is drawn too.
+- **Hiding eyes sit just outside the furniture's front**; the 2D frame supplies the obstruction, so the furniture's own door
+  panels never fill the view.
+- **The monster also notices the player while walking home**, and a bare `come` calls a restored person when the dog already
+  follows (both found in browser review; without them it walked past visible players and `come` did nothing).
+- **Shaders are compiled at startup** with every area visible once, so first sight of a new area or of the monster never
+  stalls a frame (a stall made a held arrow key overshoot a doorway in testing).
+- **こわさ is remembered per device** (localStorage) and `?monster=` overrides it; progress itself is still never saved.
+  Browser specs boot with `monster=off` unless a spec is about the monster.

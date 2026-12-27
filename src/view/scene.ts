@@ -221,6 +221,13 @@ export class MansionView {
       event.preventDefault();
       this.zoomBy(event.deltaY > 0 ? -0.12 : 0.12);
     }, { passive: false });
+    // Compile every material once up front (all areas and rigs shown for a moment), so walking into a new
+    // area or meeting the monster never stalls a frame on a shader compile.
+    const hiddenBefore: THREE.Object3D[] = [];
+    this.scene.traverse(object => { if (!object.visible) { hiddenBefore.push(object); object.visible = true; } });
+    this.renderer.compile(this.scene, this.camera);
+    this.renderer.compile(this.scene, this.eyes);
+    for (const object of hiddenBefore) object.visible = false;
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(host);
     this.resize();

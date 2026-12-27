@@ -82,7 +82,8 @@ test("greenhouse: water, grow, cut, pick, and carry the harvest to the kitchen",
   await capture(page, "greenhouse-water", "water the tomato", "water");
   await capture(page, "greenhouse-grow", "grow", "plant", 0.7);
   await capture(page, "greenhouse-cut", "cut", "snip", 0.6);
-  await capture(page, "greenhouse-pick", "pick a tomato", "pick", 0.6);
+  // The tomato plant is withered until the gardener is restored: corn and carrots can be picked from the start.
+  await capture(page, "greenhouse-pick", "pick the corn", "pick", 0.6);
   await command(page, "pick a carrot");
   await save(page, "greenhouse-after");
   await command(page, "carry the basket");

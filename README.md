@@ -12,9 +12,14 @@ last command. Click an object to select it; click the floor to clear selection.
 The Japanese dictionary finds individual words. The collection contains only
 discovered verbs. Sound can be switched off.
 
-The front door is locked: type `look` or `read` to see things through the
-character's eyes, tap English words for their meaning, collect clues in the
-📓 journal, and open the dial locks to find the big key.
+The front door slams shut behind you. A slow monster lives in the house, and its
+curse has changed the grown-ups into a scarecrow and a hungry ghost. Type `look` or
+`read` to see things through the character's eyes, tap English words for their
+meaning, collect clues in the 📓 journal, `hide` (and `come out`) when the monster
+comes, and restore the cursed people by doing what their children's notes describe.
+Together you open the gate to the stairs (chapter 1). The sitting room is safe. Being
+caught only sends you back there; nothing is lost. こわさ (the monster setting) is in
+the top bar; `?monster=off|gentle|normal` sets it from the URL.
 
 `npm install` installs the existing dependencies. `npm run dev` starts development.
 `npm test` runs headless unit tests. `npm run build` typechecks source and browser
@@ -25,5 +30,5 @@ and `npm run e2e:perf`. These scripts use the machine-wide browser test lock.
 
 `window.__mansion.snapshot()` provides a detached JSON snapshot including action
 phase/progress, clips, discoveries and renderer statistics. `?test=1` additionally
-enables player-only `place(area,x,z)` and fixed-step `step(seconds)` helpers;
-neither helper grants discoveries. Nothing persists after a reload.
+enables player-only `place(area,x,z)`, fixed-step `step(seconds)` and
+`monster('wake' | 'rest' | {area,x,z})` helpers; none of them grants discoveries. Nothing persists after a reload.

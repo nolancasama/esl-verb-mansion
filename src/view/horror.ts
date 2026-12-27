@@ -6,6 +6,27 @@ import type { InhabitantView, MonsterView } from '../sim/contract';
 import { ballGeometry, boxGeometry, materials, mesh, RoomBuilder } from './kit';
 import { roomMaterials as M } from './rooms';
 import { HumanRig } from './rigs';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+/** Merge a group's direct mesh children into one mesh per material (one draw call each), keeping their placement. */
+function bake(group: THREE.Group): void {
+  const byMaterial = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const meshes = group.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh && !(c instanceof THREE.InstancedMesh));
+  for (const part of meshes) {
+    part.updateMatrix();
+    const geometry = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone();
+    for (const name of Object.keys(geometry.attributes)) if (!['position', 'normal'].includes(name)) geometry.deleteAttribute(name);
+    geometry.applyMatrix4(part.matrix);
+    const material = part.material as THREE.Material;
+    byMaterial.set(material, [...(byMaterial.get(material) ?? []), geometry]);
+    group.remove(part);
+  }
+  for (const [material, geometries] of byMaterial) {
+    const merged = new THREE.Mesh(mergeGeometries(geometries)!, material);
+    merged.castShadow = true;
+    group.add(merged);
+  }
+}
 
 /**
  * Survival-horror visuals: the monster, the cursed inhabitants and who they become, the transformation, the sealed
@@ -157,7 +178,8 @@ export class MonsterRig {
   readonly root = new THREE.Group();
   private body = new THREE.Group();
   private head = new THREE.Group();
-  private hem: THREE.Mesh[] = [];
+  private hem = new THREE.Group();
+  private face = new THREE.Group();
   private arms: { upper: THREE.Group; lower: THREE.Group }[] = [];
   private eyes: THREE.Mesh[] = [];
   private halos: THREE.Mesh[] = [];
@@ -173,17 +195,18 @@ export class MonsterRig {
     mesh(this.body, ballGeometry, H.cloakDark, [0, 1.42, 0.05], [0.36, 0.42, 0.3]);
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2;
-      const shred = mesh(this.body, boxGeometry, i % 2 ? H.cloakDark : H.cloak, [Math.sin(a) * 0.4, 0.14, Math.cos(a) * 0.34], [0.16, 0.36, 0.05]);
-      shred.rotation.y = a; this.hem.push(shred);
+      const shred = mesh(this.hem, boxGeometry, i % 2 ? H.cloakDark : H.cloak, [Math.sin(a) * 0.4, 0.14, Math.cos(a) * 0.34], [0.16, 0.36, 0.05]);
+      shred.rotation.set(Math.sin(i * 2.3) * 0.25, a, 0);
     }
+    this.body.add(this.hem);
     this.head.position.set(0, 1.86, 0.1);
     this.body.add(this.head);
     mesh(this.head, boxGeometry, H.cloak, [0, 0.04, -0.02], [0.46, 0.5, 0.46]);
     mesh(this.head, cone, H.cloak, [0, 0.36, -0.08], [0.4, 0.3, 0.4]).rotation.x = -0.35;
     mesh(this.head, boxGeometry, H.void, [0, 0, 0.21], [0.34, 0.36, 0.06]);
     for (const side of [-1, 1]) {
-      this.eyes.push(mesh(this.head, ballGeometry, H.eye, [side * 0.085, 0.03, 0.25], [0.045, 0.032, 0.02]));
-      const halo = mesh(this.head, ballGeometry, H.eyeHalo, [side * 0.085, 0.03, 0.24], [0.09, 0.07, 0.01]);
+      this.eyes.push(mesh(this.face, ballGeometry, H.eye, [side * 0.085, 0.03, 0.25], [0.045, 0.032, 0.02]));
+      const halo = mesh(this.face, ballGeometry, H.eyeHalo, [side * 0.085, 0.03, 0.24], [0.09, 0.07, 0.01]);
       halo.renderOrder = 2; this.halos.push(halo);
       const upper = new THREE.Group(), lower = new THREE.Group();
       upper.position.set(side * 0.36, 1.68, 0.02);
@@ -191,9 +214,13 @@ export class MonsterRig {
       lower.position.set(0, -0.52, 0);
       mesh(lower, boxGeometry, H.limb, [0, -0.27, 0], [0.08, 0.55, 0.08]);
       for (const f of [-1, 0, 1]) mesh(lower, boxGeometry, H.limb, [f * 0.035, -0.62, 0.02], [0.025, 0.16, 0.025]).rotation.x = -0.2;
+      bake(lower);
       upper.add(lower); this.body.add(upper);
       this.arms.push({ upper, lower });
     }
+    this.head.add(this.face);
+    // Static parts merge into one draw per material; arms, hem, head and eyes still move.
+    bake(this.body); bake(this.head); bake(this.hem);
     this.root.traverse(part => { if (part instanceof THREE.Mesh && part.material !== H.aura && !(part.material as THREE.Material).transparent) part.castShadow = true; });
   }
   /** `crouch` 0..1 ducks under a door lintel. */
@@ -210,7 +237,8 @@ export class MonsterRig {
     this.head.rotation.set(clip === 'sniff' ? 0.3 + Math.sin(time * 10) * 0.08 : 0,
       clip === 'look' || clip === 'search' ? Math.sin(time * 1.4) * 0.8 : clip === 'listen' ? 0.4 : 0,
       clip === 'listen' ? 0.35 : 0);
-    this.hem.forEach((shred, i) => { shred.rotation.x = Math.sin(time * (walking ? 7 : 2) + i * 1.7) * (walking ? 0.35 : 0.12); });
+    this.hem.rotation.set(Math.sin(time * (walking ? 7 : 2)) * (walking ? 0.12 : 0.04), Math.sin(time * (walking ? 5 : 1.5)) * 0.12, 0);
+    this.hem.scale.y = 1 + Math.sin(time * (walking ? 9 : 2.5)) * 0.06;
     this.arms.forEach(({ upper, lower }, i) => {
       const side = i ? 1 : -1;
       let swing = walking ? Math.sin(time * speed + i * Math.PI) * 0.35 : Math.sin(time * 1.2 + i) * 0.06, out = 0.12, bend = -0.25;
@@ -293,7 +321,7 @@ export class ScarecrowRig {
     mesh(this.head, cylinder, H.hatStraw, [0, 0.38, 0], [0.24, 0.13, 0.24]);
     mesh(this.head, cylinder, M.leaf, [0, 0.335, 0], [0.25, 0.03, 0.25]);
     for (const dx of [-0.1, 0, 0.1]) mesh(this.head, boxGeometry, H.straw, [dx, 0.0, 0.1], [0.03, 0.08, 0.03]);
-    this.root.traverse(part => { if (part instanceof THREE.Mesh) part.castShadow = true; });
+    bake(this.frame); bake(this.head);
   }
   pose(clip: string, time: number, flowerSide: number) {
     const tremble = clip === 'tremble' ? Math.sin(time * 40) * 0.03 : 0;
@@ -567,6 +595,7 @@ export class HorrorProps {
 /** A small ring for the cellar-door pull (a thin torus). */
 function ringGeometryLike(): THREE.BufferGeometry { return new THREE.TorusGeometry(1, 0.25, 5, 12); }
 
+const centre = lambert(0xb5651d);
 /** Pot flowers: a five-petal head in the pot's colour (index = pot). */
 export function flowerHead(parent: THREE.Object3D, index: number): THREE.Group {
   const head = new THREE.Group();
@@ -576,7 +605,8 @@ export function flowerHead(parent: THREE.Object3D, index: number): THREE.Group {
     const a = i * Math.PI * 2 / 5;
     mesh(head, ballGeometry, H.petal[color], [Math.sin(a) * 0.055, 0, Math.cos(a) * 0.055], [0.045, 0.018, 0.045]);
   }
-  mesh(head, ballGeometry, color === 'yellow' ? lambert(0xb5651d) : H.petal.yellow, [0, 0.01, 0], [0.03, 0.02, 0.03]);
+  mesh(head, ballGeometry, color === 'yellow' ? centre : H.petal.yellow, [0, 0.01, 0], [0.03, 0.02, 0.03]);
+  bake(head);
   head.position.y = 0.29;
   parent.add(head);
   return head;

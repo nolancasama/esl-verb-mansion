@@ -26,7 +26,7 @@ test("investigation: hallway, sign, clock, bookshelf, study note", async ({ page
   await command(page, "read the sign");
   await eyes(page, "door sign");
   await save(page, "fp-read-door-sign");
-  await page.getByTestId("reader").locator('button[data-word="locked"]').click();
+  await page.getByTestId("reader").locator('button[data-word="monster"]').click();
   await save(page, "fp-word-lookup");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
