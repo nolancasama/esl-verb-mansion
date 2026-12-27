@@ -24,14 +24,6 @@ function command(sim: Mansion, text: string) {
   return until(sim, s => !s.timeline);
 }
 
-function walk(sim: Mansion, axis: 'x' | 'z', value: number) {
-  const dir = Math.sign(value - sim.snapshot().player[axis]);
-  if (!dir) return;
-  sim.move(axis === 'x' ? dir : 0, axis === 'z' ? dir : 0);
-  until(sim, s => dir * (value - s.player[axis]) <= .02, 15);
-  sim.move(0, 0);
-}
-
 function bloom(sim: Mansion) {
   for (let i = 0; i < 3; i++) command(sim, 'grow pot');
   for (let i = 0; i < 3; i++) command(sim, 'water pot');

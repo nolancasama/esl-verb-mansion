@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { CELLAR, doorZ, FRONT_DOOR, HALL, OBJECTS, ROOMS, SIDE_ROOMS, STAIRS, type Area, type WorldObject } from '../data/world';
+import { CELLAR, FRONT_DOOR, OBJECTS, STAIRCASE, type Area, type WorldObject } from '../data/world';
+import { CONNECTIONS, openingCentre } from '../data/architecture';
 import { POT_COLORS } from '../data/inhabitants';
 import type { RoomState } from '../sim/deeds';
 import type { InhabitantView, MonsterView } from '../sim/contract';
@@ -9,7 +10,7 @@ import { HumanRig } from './rigs';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Merge a group's direct mesh children into one mesh per material (one draw call each), keeping their placement. */
-function bake(group: THREE.Group): void {
+export function bake(group: THREE.Group): void {
   const byMaterial = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const meshes = group.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh && !(c instanceof THREE.InstancedMesh));
   for (const part of meshes) {
@@ -23,7 +24,8 @@ function bake(group: THREE.Group): void {
   }
   for (const [material, geometries] of byMaterial) {
     const merged = new THREE.Mesh(mergeGeometries(geometries)!, material);
-    merged.castShadow = true;
+    // Props do not cast shadows: the one shadow map is for furniture heights (the box puzzle) and the characters.
+    merged.castShadow = false;
     group.add(merged);
   }
 }
@@ -205,9 +207,7 @@ export class MonsterRig {
     mesh(this.head, cone, H.cloak, [0, 0.36, -0.08], [0.4, 0.3, 0.4]).rotation.x = -0.35;
     mesh(this.head, boxGeometry, H.void, [0, 0, 0.21], [0.34, 0.36, 0.06]);
     for (const side of [-1, 1]) {
-      this.eyes.push(mesh(this.face, ballGeometry, H.eye, [side * 0.085, 0.03, 0.25], [0.045, 0.032, 0.02]));
-      const halo = mesh(this.face, ballGeometry, H.eyeHalo, [side * 0.085, 0.03, 0.24], [0.09, 0.07, 0.01]);
-      halo.renderOrder = 2; this.halos.push(halo);
+
       const upper = new THREE.Group(), lower = new THREE.Group();
       upper.position.set(side * 0.36, 1.68, 0.02);
       mesh(upper, boxGeometry, H.cloak, [0, -0.26, 0], [0.13, 0.55, 0.13]);
@@ -218,10 +218,15 @@ export class MonsterRig {
       upper.add(lower); this.body.add(upper);
       this.arms.push({ upper, lower });
     }
+    // Both eyes are one mesh, and both halos another: they flare together.
+    const pair = (sx: number, sy: number, sz: number, z: number) => mergeGeometries([-1, 1].map(side => ballGeometry.clone().scale(sx, sy, sz).translate(side * 0.085, 0, z)))!;
+    const eyes = new THREE.Mesh(pair(.045, .032, .02, .25), H.eye), halos = new THREE.Mesh(pair(.09, .07, .01, .24), H.eyeHalo);
+    eyes.position.y = halos.position.y = 0.03; halos.renderOrder = 2;
+    this.face.add(eyes, halos); this.eyes.push(eyes); this.halos.push(halos);
     this.head.add(this.face);
     // Static parts merge into one draw per material; arms, hem, head and eyes still move.
     bake(this.body); bake(this.head); bake(this.hem);
-    this.root.traverse(part => { if (part instanceof THREE.Mesh && part.material !== H.aura && !(part.material as THREE.Material).transparent) part.castShadow = true; });
+    // Its dark aura on the floor is its shadow; it casts none (shadow draws are budgeted for the furniture and the player).
   }
   /** `crouch` 0..1 ducks under a door lintel. */
   pose(clip: string, time: number, crouch: number) {
@@ -250,9 +255,9 @@ export class MonsterRig {
       lower.rotation.set(bend, 0, 0);
     });
     const flare = 1 + this.alert * 0.6 + Math.max(0, Math.sin(time * 3)) * 0.08;
-    this.eyes.forEach(eye => eye.scale.set(0.045 * flare, 0.032 * (clip === 'alert' ? 1.4 : 1), 0.02));
+    this.eyes.forEach(eye => eye.scale.set(flare, clip === 'alert' ? 1.4 : 1, 1));
     (H.eye.color as THREE.Color).setRGB(1, 0.77 - this.alert * 0.4, 0.27 - this.alert * 0.15);
-    this.halos.forEach(halo => halo.scale.set(0.09 * flare, 0.07 * flare, 0.01));
+    this.halos.forEach(halo => halo.scale.set(flare, flare, 1));
   }
 }
 
@@ -322,6 +327,7 @@ export class ScarecrowRig {
     mesh(this.head, cylinder, M.leaf, [0, 0.335, 0], [0.25, 0.03, 0.25]);
     for (const dx of [-0.1, 0, 0.1]) mesh(this.head, boxGeometry, H.straw, [dx, 0.0, 0.1], [0.03, 0.08, 0.03]);
     bake(this.frame); bake(this.head);
+    this.root.traverse(part => { part.castShadow = false; });
   }
   pose(clip: string, time: number, flowerSide: number) {
     const tremble = clip === 'tremble' ? Math.sin(time * 40) * 0.03 : 0;
@@ -400,84 +406,75 @@ export class HorrorProps {
   private seal = new THREE.Group();
   private charm = new THREE.Group();
   private letter = new THREE.Group();
-  private eyeWalls = new Map<Area, THREE.Group>();
   private opening = { cellar: 0, gate: 0, vines: 1 };
   private wasRestored = new Set<string>();
 
-  constructor(scene: THREE.Scene, private groups: Map<Area, THREE.Group>) {
-    const hall = groups.get('hallway')!;
+  constructor(scene: THREE.Scene, groups: Map<Area, THREE.Group>) {
     scene.add(this.monster.root, this.ghost.root, this.scarecrow.root, this.fx.group);
     for (const id of ['gardener', 'chef']) { const rig = restoredRig(id); rig.root.visible = false; this.humans.set(id, rig); scene.add(rig.root); }
-    // Cellar door: heavy, iron-banded, opening onto darkness and steps going down.
-    const cellar = obj('cellar-door');
-    mesh(hall, boxGeometry, H.void, [CELLAR.x, 1.0, -3.12], [CELLAR.width, 2.0, 0.2]);
-    for (let i = 0; i < 4; i++) mesh(hall, boxGeometry, H.stoneDark, [CELLAR.x, 0.02 - i * 0.12, -3.25 - i * 0.18], [CELLAR.width - 0.1, 0.05, 0.16]);
-    for (const side of [-1, 1]) mesh(hall, boxGeometry, materials.darkWood, [CELLAR.x + side * (CELLAR.width / 2 + 0.06), 1.0, -2.95], [0.12, 2.0, 0.2]);
-    mesh(hall, boxGeometry, materials.darkWood, [CELLAR.x, 2.04, -2.95], [CELLAR.width + 0.24, 0.1, 0.2]);
-    this.cellarDoor.position.set(CELLAR.x - CELLAR.width / 2, 0, cellar.z);
+    // Cellar door: heavy, iron-banded, in the service passage's north wall, opening onto steps going down.
+    const service = groups.get('service')!, hall = groups.get('hall')!, foyer = groups.get('foyer')!, cz = CELLAR.z;
+    mesh(service, boxGeometry, H.void, [CELLAR.x, 1.0, cz - 0.12], [CELLAR.width, 2.0, 0.2]);
+    for (let i = 0; i < 4; i++) mesh(service, boxGeometry, H.stoneDark, [CELLAR.x, 0.02 - i * 0.12, cz - 0.25 - i * 0.18], [CELLAR.width - 0.1, 0.05, 0.16]);
+    for (const side of [-1, 1]) mesh(service, boxGeometry, materials.darkWood, [CELLAR.x + side * (CELLAR.width / 2 + 0.06), 1.0, cz + 0.05], [0.12, 2.0, 0.2]);
+    mesh(service, boxGeometry, materials.darkWood, [CELLAR.x, 2.04, cz + 0.05], [CELLAR.width + 0.24, 0.1, 0.2]);
+    this.cellarDoor.position.set(CELLAR.x - CELLAR.width / 2, 0, cz + 0.06);
     mesh(this.cellarDoor, boxGeometry, lambert(0x3e2c22), [CELLAR.width / 2, 0.99, 0], [CELLAR.width - 0.02, 1.98, 0.08]);
     for (const y of [0.35, 1.0, 1.65]) mesh(this.cellarDoor, boxGeometry, H.iron, [CELLAR.width / 2, y, 0.05], [CELLAR.width - 0.06, 0.08, 0.02]);
     mesh(this.cellarDoor, ringGeometryLike(), H.ironLight, [CELLAR.width - 0.18, 1.0, 0.08], [0.08, 0.08, 0.08]);
-    hall.add(this.cellarDoor);
-    // The main staircase behind its gate: wooden steps rising north into the dark.
-    const sb = new RoomBuilder(), half = STAIRS.width / 2;
-    for (let i = 0; i < 14; i++) {
-      const top = 0.2 * (i + 1), z0 = -3.25 - i * 0.36;
-      sb.box(H.stairWood, [STAIRS.x, top / 2, z0], [STAIRS.width - 0.1, top, 0.36]);
-      sb.box(materials.darkWood, [STAIRS.x, top + 0.01, z0 + 0.17], [STAIRS.width - 0.1, 0.03, 0.04]);
-    }
-    for (const side of [-1, 1]) {
-      sb.box(materials.wall, [STAIRS.x + side * (half + 0.07), 2.0, -5.6], [0.14, 4.0, 5.2]);
-      for (let i = 0; i < 6; i++) sb.box(materials.darkWood, [STAIRS.x + side * (half - 0.08), 0.55 + i * 0.47, -3.4 - i * 0.84], [0.05, 0.9, 0.05]);
-    }
-    sb.box(H.void, [STAIRS.x, 3.4, -8.3], [STAIRS.width, 2, 0.1]);
-    sb.box(lambert(0x8e2f3a), [STAIRS.x, 0.012, -2.2], [STAIRS.width - 0.3, 0.02, 1.1]);
-    for (const side of [-1, 1]) sb.box(materials.darkWood, [STAIRS.x + side * (half + 0.04), 1.05, -2.95], [0.12, 2.1, 0.22]);
-    sb.box(materials.darkWood, [STAIRS.x, 2.12, -2.95], [STAIRS.width + 0.3, 0.12, 0.22]);
-    sb.finish(hall);
+    service.add(this.cellarDoor);
+    // The iron gate at the foot of the grand staircase (the staircase itself is part of the hall's architecture).
+    const gz = STAIRCASE.gateZ, half = 1.7;
     for (const side of [-1, 1]) {
       const leaf = new THREE.Group();
-      leaf.position.set(STAIRS.x + side * half, 0, -2.94);
+      leaf.position.set(STAIRCASE.x + side * half, 0, gz);
       const out = -side * half / 2;
       for (let i = 0; i < 6; i++) mesh(leaf, boxGeometry, H.iron, [out + (i - 2.5) * (half / 6.4), 0.98, 0], [0.035, 1.92, 0.035]);
       for (const y of [0.12, 1.0, 1.88]) mesh(leaf, boxGeometry, H.iron, [out, y, 0], [half - 0.04, 0.05, 0.05]);
-      for (let i = 0; i < 6; i++) mesh(leaf, cone, H.ironLight, [out + (i - 2.5) * (half / 6.4), 2.0, 0], [0.06, 0.12, 0.06]);
-      if (side > 0) {
-        mesh(leaf, boxGeometry, materials.gold, [-0.08, 1.0, 0.04], [0.14, 0.18, 0.06]);
-        mesh(leaf, boxGeometry, materials.eyes, [-0.08, 0.98, 0.075], [0.03, 0.07, 0.01]);
-      }
+      for (let i = 0; i < 6; i++) mesh(leaf, cone, H.iron, [out + (i - 2.5) * (half / 6.4), 2.0, 0], [0.06, 0.12, 0.06]);
+      if (side > 0) mesh(leaf, boxGeometry, H.iron, [-0.08, 1.0, 0.04], [0.14, 0.18, 0.08]);
+      bake(leaf);
       hall.add(leaf); this.gateLeaves.push(leaf);
     }
-    // Cursed vines: thick dark stems with purple thorns, glowing faintly.
-    const vineSpec: [number, number, number, number][] = [];
-    for (let i = 0; i < 9; i++) vineSpec.push([STAIRS.x - half + 0.15 + i * (STAIRS.width - 0.3) / 8, 0.95 + Math.sin(i * 1.7) * 0.15, 0.25 + (i % 3) * 0.2, (i % 2 ? 1 : -1) * (0.25 + (i % 4) * 0.1)]);
-    for (const [vx, vy, , tilt] of vineSpec) {
-      const stem = mesh(this.vines, boxGeometry, vx % 2 > 1 ? H.vine : H.vineDark, [vx, vy, -2.78], [0.07, 1.95, 0.07]);
-      stem.rotation.z = tilt;
+    // Cursed vines over the gate: thick dark stems with purple thorns, glowing faintly.
+    for (let i = 0; i < 9; i++) {
+      const vx = STAIRCASE.x - half + 0.15 + i * (half * 2 - 0.3) / 8;
+      const stem = mesh(this.vines, boxGeometry, H.vineDark, [vx, 0.95 + Math.sin(i * 1.7) * 0.15, gz + 0.16], [0.07, 1.95, 0.07]);
+      stem.rotation.z = (i % 2 ? 1 : -1) * (0.25 + (i % 4) * 0.1);
     }
-    for (let i = 0; i < 6; i++) { const cross = mesh(this.vines, boxGeometry, H.vineDark, [STAIRS.x, 0.3 + i * 0.33, -2.76], [STAIRS.width - 0.1, 0.06, 0.06]); cross.rotation.z = Math.sin(i * 2.1) * 0.08; }
-    for (let i = 0; i < 22; i++) mesh(this.vines, cone, i % 3 ? H.thorn : H.curse, [STAIRS.x - half + 0.1 + ((i * 0.37) % 1) * (STAIRS.width - 0.2), 0.2 + ((i * 0.61) % 1) * 1.8, -2.7], [0.07, 0.14, 0.07]).rotation.set(1.2, 0, i);
-    for (let i = 0; i < 7; i++) mesh(this.vines, ballGeometry, i % 2 ? H.vine : H.vineDark, [STAIRS.x - half + 0.2 + i * 0.34, 0.15 + (i % 3) * 0.06, -2.7], [0.16, 0.12, 0.13]);
+    for (let i = 0; i < 6; i++) { const cross = mesh(this.vines, boxGeometry, H.vineDark, [STAIRCASE.x, 0.3 + i * 0.33, gz + 0.18], [half * 2 - 0.1, 0.06, 0.06]); cross.rotation.z = Math.sin(i * 2.1) * 0.08; }
+    for (let i = 0; i < 22; i++) mesh(this.vines, cone, i % 3 ? H.thorn : H.curse, [STAIRCASE.x - half + 0.1 + ((i * 0.37) % 1) * (half * 2 - 0.2), 0.2 + ((i * 0.61) % 1) * 1.8, gz + 0.24], [0.07, 0.14, 0.07]).rotation.set(1.2, 0, i);
+    for (let i = 0; i < 7; i++) mesh(this.vines, ballGeometry, H.vineDark, [STAIRCASE.x - half + 0.2 + i * 0.5, 0.15 + (i % 3) * 0.06, gz + 0.24], [0.16, 0.12, 0.13]);
+    bake(this.vines);
     hall.add(this.vines);
-    // The seal on the front door: a slowly turning purple sigil and a few vines.
-    const fx = FRONT_DOOR.x;
-    this.seal.position.set(fx, 1.2, -2.84);
+    // The seal on the inside of the front door: a slowly turning purple sigil, and a few vines.
+    const fx = FRONT_DOOR.x, fz = FRONT_DOOR.z;
+    this.seal.position.set(fx, 1.2, fz - 0.16);
+    this.seal.rotation.y = Math.PI;
     mesh(this.seal, new THREE.RingGeometry(0.42, 0.47, 40), H.curse, [0, 0, 0], [1, 1, 1]);
     mesh(this.seal, new THREE.RingGeometry(0.25, 0.28, 6), H.curse, [0, 0, 0.002], [1, 1, 1]);
     for (let i = 0; i < 6; i++) { const ray = mesh(this.seal, boxGeometry, H.curse, [Math.sin(i * Math.PI / 3) * 0.35, Math.cos(i * Math.PI / 3) * 0.35, 0.001], [0.03, 0.18, 0.004]); ray.rotation.z = -i * Math.PI / 3; }
     mesh(this.seal, new THREE.CircleGeometry(0.62, 32), H.curseSoft, [0, 0, -0.004], [1, 1, 1]);
-    hall.add(this.seal);
+    bake(this.seal);
+    foyer.add(this.seal);
+    // Its purple light pools on the floor, so the sealed door is felt even from the room camera.
+    const pool = mesh(foyer, new THREE.CircleGeometry(1, 32), H.curseSoft, [fx, 0.02, fz - 0.9], [1.3, 1, 1]);
+    pool.rotation.x = -Math.PI / 2;
+    const doorVines = new THREE.Group();
     for (const [vx, tilt] of [[-0.55, 0.3], [0.5, -0.4], [-0.15, -0.2], [0.25, 0.5]]) {
-      const vine = mesh(hall, boxGeometry, H.vineDark, [fx + vx, 0.9, -2.85], [0.06, 1.7, 0.05]); vine.rotation.z = tilt;
+      const vine = mesh(doorVines, boxGeometry, H.vineDark, [fx + vx, 0.5, fz - 0.15], [0.06, 0.95, 0.05]); vine.rotation.z = tilt;
     }
-    // A warm charm above the sitting-room door: the monster cannot pass it.
-    this.charm.position.set(ROOMS.sitting.x, 1.86, -2.86);
+    bake(doorVines); foyer.add(doorVines);
+    // A warm charm above the sitting-room door, on the hall side: the monster cannot pass it.
+    this.charm.position.set(-5.5 + 0.1, 2.75, 0.4);
+    this.charm.rotation.y = Math.PI / 2;
     mesh(this.charm, new THREE.CircleGeometry(0.34, 24), H.charmSoft, [0, 0, -0.005], [1, 1, 1]);
     for (let i = 0; i < 5; i++) {
       const a = i * Math.PI * 2 / 5;
       const ray = mesh(this.charm, boxGeometry, H.charm, [Math.sin(a) * 0.1, Math.cos(a) * 0.1, 0.01], [0.05, 0.16, 0.01]); ray.rotation.z = -a;
     }
     mesh(this.charm, ballGeometry, H.charm, [0, 0, 0.012], [0.06, 0.06, 0.01]);
+    bake(this.charm);
     hall.add(this.charm);
     // Ken's letter lies in the safe now; the chef keeps the stairs key herself.
     const safe = obj('safe');
@@ -486,51 +483,11 @@ export class HorrorProps {
     this.letter.position.set(safe.x, 0.32, safe.z + 0.02);
     this.letter.rotation.y = 0.15;
     groups.get('dog')!.add(this.letter);
-    for (const area of SIDE_ROOMS) this.eyeWalls.set(area, this.buildEyeWalls(area));
-    this.eyeWalls.set('hallway', this.buildHallEyeWalls());
-  }
-
-  /** The hallway through the eyes: its low south side becomes a full wall with the south doorways, and a ceiling. */
-  private buildHallEyeWalls(): THREE.Group {
-    const group = new THREE.Group(), b = new RoomBuilder(), top = 2.6;
-    const doors = SIDE_ROOMS.filter(a => ROOMS[a].side === 'south').map(a => ROOMS[a].x).sort((a, c) => a - c);
-    const edges = [HALL.minX, ...doors.flatMap(x => [x - 0.85, x + 0.85]), HALL.maxX];
-    for (let i = 0; i < edges.length; i += 2) b.box(materials.wall, [(edges[i] + edges[i + 1]) / 2, top / 2, HALL.maxZ], [edges[i + 1] - edges[i], top, 0.14]);
-    for (const x of doors) b.box(materials.wall, [x, (1.8 + top) / 2, HALL.maxZ], [1.7, top - 1.8, 0.14]);
-    b.box(materials.wall, [(HALL.minX + HALL.maxX) / 2, (2.2 + top) / 2, HALL.minZ], [HALL.maxX - HALL.minX, top - 2.2, 0.14]);
-    b.box(H.ceiling, [(HALL.minX + HALL.maxX) / 2, top + 0.05, (HALL.minZ + HALL.maxZ) / 2], [HALL.maxX - HALL.minX + 0.2, 0.1, 3.4]);
-    b.finish(group);
-    group.visible = false;
-    this.groups.get('hallway')!.add(group);
-    return group;
-  }
-
-  /** Full-height walls and a ceiling around a room, drawn only through the player's eyes, so first person feels enclosed. */
-  private buildEyeWalls(area: Area): THREE.Group {
-    const r = ROOMS[area], group = new THREE.Group(), b = new RoomBuilder(), top = 2.6;
-    const wall = area === 'greenhouse' ? M.greenWall : materials.wall, sx = r.width / 2, sz = r.depth / 2;
-    for (const side of [-1, 1]) b.box(wall, [r.x + side * sx, (1.3 + top) / 2, r.z], [0.14, top - 1.3, r.depth]);
-    const back = r.side === 'south' ? r.z + sz : r.z - sz, doorLine = doorZ(area);
-    b.box(wall, [r.x, (1.8 + top) / 2, r.side === 'south' ? doorLine : back], [r.width, top - 1.8, 0.14]);
-    // The wall nearest the fixed camera is cut low; through the eyes it is whole (with the doorway on the hallway side).
-    const near = r.side === 'south' ? back : doorLine;
-    if (r.side === 'south') b.box(wall, [r.x, top / 2, near], [r.width, top, 0.14]);
-    else {
-      for (const s of [-1, 1]) b.box(wall, [r.x + s * 2.175, top / 2, near], [2.65, top, 0.14]);
-      b.box(wall, [r.x, (1.52 + top) / 2, near], [1.7, top - 1.52, 0.14]);
-    }
-    b.box(H.ceiling, [r.x, top + 0.05, r.z], [r.width + 0.2, 0.1, r.depth + 0.2]);
-    if (area === 'greenhouse') for (let i = -2; i <= 2; i++) b.box(H.night, [r.x + i * 1.3, top, r.z], [0.9, 0.12, r.depth - 0.6]);
-    b.finish(group);
-    group.visible = false;
-    this.groups.get(area)!.add(group);
-    return group;
   }
 
   update(v: HorrorView, dt: number, shown: (area: Area | 'cellar') => boolean, firstPerson: boolean) {
     const { time, rooms } = v, puzzle = rooms.puzzle;
-    // Eye walls: only through the eyes, and only for the room the eyes are in.
-    for (const [area, group] of this.eyeWalls) group.visible = firstPerson && (area === v.area || (area === 'hallway' && shown('hallway')));
+    void firstPerson;
     // Monster
     const m = v.monster, rig = this.monster;
     rig.root.visible = !!m && m.area !== 'cellar' && shown(m.area) && m.state !== 'resting' && m.state !== 'asleep';
@@ -539,13 +496,13 @@ export class HorrorProps {
       rig.root.rotation.y = m.facing;
       // Duck under door lintels.
       let crouch = 0;
-      for (const area of SIDE_ROOMS) if (Math.abs(m.x - ROOMS[area].x) < 1.2 && Math.abs(m.z - doorZ(area)) < 0.7) crouch = 1;
-      if (Math.abs(m.x - CELLAR.x) < 0.9 && m.z < -2.4) crouch = 1;
+      for (const k of CONNECTIONS) { const c = openingCentre(k); if (k.height < 2.4 && Math.hypot(m.x - c.x, m.z - c.z) < 0.8) crouch = 1; }
+      if (Math.abs(m.x - CELLAR.x) < 0.9 && m.z < CELLAR.z + 0.6) crouch = 1;
       rig.pose(m.clip, time, crouch);
       // Coming up out of the cellar: it rises from the steps.
-      rig.root.position.y = m.z < -3 ? Math.max(-0.6, (m.z + 3) * 0.9) : 0;
+      rig.root.position.y = m.z < CELLAR.z ? Math.max(-0.6, (m.z - CELLAR.z) * 0.9) : 0;
     }
-    const cellarNear = !!m && Math.hypot(m.x - CELLAR.x, m.z - -3) < 1.6 && m.state !== 'resting' && m.state !== 'asleep';
+    const cellarNear = !!m && Math.hypot(m.x - CELLAR.x, m.z - CELLAR.z) < 1.6 && m.state !== 'resting' && m.state !== 'asleep';
     this.opening.cellar += ((cellarNear ? 1 : 0) - this.opening.cellar) * Math.min(1, dt * 4);
     this.cellarDoor.rotation.y = -this.opening.cellar * 1.6;
     // Stair gate, vines, seal and charm
@@ -612,11 +569,4 @@ export function flowerHead(parent: THREE.Object3D, index: number): THREE.Group {
   return head;
 }
 
-/** Hallway wall gaps (centre x, half width) for doors, the front door, the cellar and the stairs. */
-export function hallwayGaps(): { x: number; half: number }[] {
-  return [
-    ...SIDE_ROOMS.filter(a => ROOMS[a].side === 'north').map(a => ({ x: ROOMS[a].x, half: 0.85 })),
-    { x: FRONT_DOOR.x, half: 0.85 }, { x: CELLAR.x, half: CELLAR.width / 2 + 0.12 }, { x: STAIRS.x, half: STAIRS.width / 2 + 0.1 },
-  ].sort((a, b) => a.x - b.x);
-}
-export { HALL };
+

@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
-import { test, boot, command, place, precondition, snapshot } from "../mansion-harness";
+import { test, boot, command, L, place, precondition, snapshot } from "../mansion-harness";
 
 async function save(page: Page, name: string) {
   await mkdir(resolve("shots"), { recursive: true });
@@ -19,10 +19,10 @@ async function room(page: Page) {
   await page.waitForTimeout(700);
 }
 
-test("investigation: hallway, sign, clock, bookshelf, study note", async ({ page }) => {
+test("investigation: foyer, sign, clock, bookshelf, study note", async ({ page }) => {
   await boot(page);
   await page.waitForTimeout(800);
-  await save(page, "fp-hallway-start");
+  await save(page, "fp-foyer-start");
   await command(page, "read the sign");
   await eyes(page, "door sign");
   await save(page, "fp-read-door-sign");
@@ -32,11 +32,11 @@ test("investigation: hallway, sign, clock, bookshelf, study note", async ({ page
   await page.keyboard.press("Escape");
   await room(page);
   await save(page, "fp-back-to-room");
-  await place(page, "hallway", 4, -1.4);
+  await place(page, "hall", -4, -2.5);
   await command(page, "look at the clock");
   await eyes(page, "clock");
   await save(page, "fp-look-clock");
-  await place(page, "study", -6.3, -6);
+  await place(page, "study", ...L("study", -6.3, -6));
   await command(page, "look at the bookshelf");
   await eyes(page, "bookshelf");
   await save(page, "fp-look-bookshelf");
@@ -47,7 +47,7 @@ test("investigation: hallway, sign, clock, bookshelf, study note", async ({ page
 
 test("investigation: aquarium dirty and clean, chest dials, safe, the letter, the sealed front door", async ({ page }) => {
   await boot(page);
-  await place(page, "aquarium", 8, 1.9);
+  await place(page, "aquarium", ...L("aquarium", 8, 1.9));
   await command(page, "look at the aquarium");
   await eyes(page, "dirty aquarium");
   await save(page, "fp-aquarium-dirty");
@@ -61,7 +61,7 @@ test("investigation: aquarium dirty and clean, chest dials, safe, the letter, th
   await page.keyboard.press("Equal");
   await page.waitForTimeout(300);
   await save(page, "fp-aquarium-zoom");
-  await place(page, "music", 16, 1.9);
+  await place(page, "music", ...L("music", 16, 1.9));
   await command(page, "open the chest");
   await eyes(page, "chest dials");
   await page.keyboard.press("Digit1");
@@ -75,7 +75,7 @@ test("investigation: aquarium dirty and clean, chest dials, safe, the letter, th
   await page.keyboard.press("Escape");
   await room(page);
   await save(page, "fp-music-room-chest-open");
-  await place(page, "dog", 5.5, -7.2);
+  await place(page, "dog", ...L("dog", 5.5, -7.2));
   await page.evaluate(() => window.__mansion.step?.(1));
   await page.waitForTimeout(1500);
   await save(page, "fp-dog-room-safe");
@@ -91,7 +91,7 @@ test("investigation: aquarium dirty and clean, chest dials, safe, the letter, th
   await eyes(page, "Ken's letter");
   await save(page, "fp-read-soup-letter");
   await page.keyboard.press("Escape");
-  await place(page, "hallway", -4, -1.4);
+  await place(page, "foyer", 0, 6.3);
   await command(page, "open the door");
   await precondition(page, "the front door stays sealed", state => state.lastResponseKind === "refused" || state.lastResponseKind === "fun");
   await page.waitForTimeout(600);

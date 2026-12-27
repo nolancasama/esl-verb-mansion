@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VERBS } from '../language/vocab';
-import { HIDDEN, insideFloor, NORMAL, OBJECTS, PHYSICS, ROOMS, type Area } from '../data/world';
+import { HIDDEN, insideFloor, NORMAL, OBJECTS, PHYSICS, type Area } from '../data/world';
 import { clearAt, distance } from './collision';
 import { GENERIC_LINES, TEXT } from '../data/remarks';
 import { Mansion, type Snapshot } from './simulation';

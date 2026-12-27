@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
-import { test, boot, command, enterRoom, idle, leaveRoom, moveAxis, place, precondition, snapshot, startCommand, type Area } from "../mansion-harness";
+import { test, boot, command, enterRoom, idle, L, place, precondition, snapshot, startCommand, walkTo, SPOTS, type Area } from "../mansion-harness";
 
 /** Evidence for the survival-horror phase: new furniture, the monster, every hiding view, restorations, chapter end. */
 async function save(page: Page, name: string) {
@@ -28,24 +28,23 @@ test("new furniture in every room, the sealed front door, cellar door and stair 
   await step(page, 1.5);
   await settle(page);
   await save(page, "start-door-sealed");
-  for (const [area, x, z] of [["study", -8, -5.2], ["sitting", 0, -5.1], ["dog", 8, -5.2], ["storage", 15, -4.4], ["greenhouse", -8, 1.4], ["kitchen", 0, 1.4], ["aquarium", 8, 1.4], ["music", 16, 1.4],
-    ["hallway", -9, -1.4], ["hallway", 12, -1.4], ["hallway", 20.5, -1.4]] as [Area, number, number][]) {
+  for (const [area, [x, z]] of Object.entries(SPOTS) as [Area, [number, number]][]) {
     await place(page, area, x, z);
     await step(page, 1);
     await settle(page);
-    await save(page, `room-${area}-${x}`);
+    await save(page, `room-${area}`);
   }
 });
 
-test("the monster: in the hallway, in a room, noticing the player, and catching them", async ({ page }) => {
+test("the monster: in the hall, in a room, noticing the player, and catching them", async ({ page }) => {
   await boot(page, "gentle");
-  await place(page, "hallway", 4, -1.4);
-  await monster(page, { area: "hallway", x: 9, z: -1.6 });
+  await place(page, "hall", 2.5, -1.2);
+  await monster(page, { area: "hall", x: -2.8, z: -8.4, facing: Math.PI });
   await step(page, 0.2);
   await settle(page);
-  await save(page, "monster-hallway");
-  await place(page, "dog", 8, -5.0);
-  await monster(page, { area: "dog", x: 9.2, z: -8.3, facing: -0.35 });
+  await save(page, "monster-hall");
+  await place(page, "dog", ...L("dog", 8, -5.0));
+  await monster(page, { area: "dog", x: -8.3, z: -14.3, facing: -0.35 });
   await step(page, 0.2);
   await settle(page);
   await save(page, "monster-dog-room");
@@ -62,14 +61,17 @@ test("the monster: in the hallway, in a room, noticing the player, and catching 
 test("hiding views", async ({ page }) => {
   await boot(page, "gentle");
   const places: [string, Area, number, number][] = [
-    ["coat-closet", "hallway", -9.6, -1.5], ["study-desk", "study", -8.6, -7.6], ["sitting-curtain", "sitting", 2.9, -7.6], ["dog-cupboard", "dog", 9.6, -8.2],
-    ["storage-chest", "storage", 14.2, -8.0], ["greenhouse-bush", "greenhouse", -7, 2], ["kitchen-pantry", "kitchen", 1.6, 1.6], ["aquarium-locker", "aquarium", 6.2, 1.6], ["music-closet", "music", 16.8, 2],
+    ["coat-closet", "foyer", -1.2, 5.6], ["hall-cabinet", "hall", -3.2, -8.6], ["gallery-alcove", "gallery", 8.4, 4.2], ["service-cupboard", "service", 1, -12.4],
+    ["study-desk", "study", ...L("study", -8.6, -7.6)], ["sitting-curtain", "sitting", ...L("sitting", 2.9, -7.6)], ["dog-cupboard", "dog", ...L("dog", 9.6, -8.2)],
+    ["storage-chest", "storage", ...L("storage", 14.2, -8.0)], ["greenhouse-bush", "greenhouse", 10.4, -22.6], ["kitchen-pantry", "kitchen", -.4, -20.6],
+    ["aquarium-locker", "aquarium", 7.6, -15.6], ["music-closet", "music", ...L("music", 16.8, 2)],
   ];
   for (const [id, area, x, z] of places) {
     await place(page, area, x, z);
     await command(page, "hide");
     await precondition(page, `hidden in ${id}`, state => state.player.hidden === id && state.inspect?.mode === "hide");
-    if (id === "kitchen-pantry") { await monster(page, { area: "kitchen", x: -0.5, z: 3.6 }); }
+    if (id === "kitchen-pantry") { await monster(page, { area: "kitchen", x: -2.5, z: -17.4 }); }
+    if (id === "hall-cabinet") { await monster(page, { area: "hall", x: 0.5, z: -1.6, facing: Math.PI }); }
     await step(page, 0.8);
     await settle(page);
     await save(page, `hide-${id}`);
@@ -84,11 +86,9 @@ test("restoring the gardener and the chef, and opening the stairs", async ({ pag
   test.setTimeout(420_000);
   await boot(page);
   // Bring the dog to the greenhouse.
-  await place(page, "dog", 8, -5.4);
+  await place(page, "dog", ...L("dog", 8, -5.4));
   await command(page, "come");
-  await leaveRoom(page, 8);
-  await enterRoom(page, "greenhouse");
-  await moveAxis(page, "z", 4);
+  await walkTo(page, [9, -21]);
   await step(page, 3);
   await precondition(page, "the scarecrow noticed its dog", state => (state.inhabitants?.find(p => p.id === "gardener")?.stage ?? 0) >= 1);
   await settle(page);
@@ -110,8 +110,6 @@ test("restoring the gardener and the chef, and opening the stairs", async ({ pag
   await command(page, "pick a tomato");
   await command(page, "pick a carrot");
   await command(page, "carry the basket");
-  await leaveRoom(page, -8);
-  await moveAxis(page, "x", 0);
   await enterRoom(page, "kitchen");
   await settle(page);
   await save(page, "ghost");
@@ -127,12 +125,9 @@ test("restoring the gardener and the chef, and opening the stairs", async ({ pag
   await settle(page);
   await save(page, "chef-restored");
   // The gardener comes along and cuts the vines.
-  await leaveRoom(page, 0);
-  await moveAxis(page, "x", -8);
   await enterRoom(page, "greenhouse");
   await command(page, "come");
-  await leaveRoom(page, -8);
-  await moveAxis(page, "x", 21.5);
+  await walkTo(page, [0, -2.2]);
   await step(page, 2);
   await settle(page);
   await save(page, "vines-before");

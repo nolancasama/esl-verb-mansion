@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FRONT_DOOR, OBJECTS, type Area, type WorldObject } from '../data/world';
 import { AQUARIUM_DIGITS, BOOK_COLORS, type BookColor } from '../data/puzzles';
 import type { HorrorRooms } from './horror';
-import { flowerHead, horrorMaterials } from './horror';
+import { bake, flowerHead, horrorMaterials } from './horror';
 import { ballGeometry, boxGeometry, materials, mesh, type RoomBuilder } from './kit';
 
 /** Furniture, state-driven objects and hand-held props of the study, aquarium, greenhouse, music room and kitchen. */
@@ -197,15 +197,10 @@ export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
       b.shape(cylinder, materials.gold, [x, 0.35, front - 0.04], [0.14, 0.02, 0.14]);
       return true;
     }
-    case 'frontdoor': {
-      // Frame and lintel; the two leaves are drawn by PuzzleProps so they can open.
-      const half = FRONT_DOOR.width / 2;
-      for (const side of [-1, 1]) b.box(materials.darkWood, [x + side * (half + 0.07), 1.08, -2.95], [0.15, 2.16, 0.2]);
-      b.box(materials.darkWood, [x, 2.14, -2.95], [FRONT_DOOR.width + 0.3, 0.12, 0.2]);
-      b.box(materials.gold, [x, 2.14, -2.84], [0.3, 0.06, 0.01]);
-      b.box(M.black, [x, 0.01, -2.85], [FRONT_DOOR.width + 0.2, 0.02, 0.5]);
+    case 'frontdoor':
+      // The frame is part of the foyer's architecture; here only the worn mat inside the door.
+      b.box(M.black, [x, 0.01, z - 0.4], [FRONT_DOOR.width + 0.2, 0.02, 0.5]);
       return true;
-    }
     case 'chest': {
       // Hollow, so what lies inside can be seen once the lid is up.
       const wall = 0.04, inner = h - 0.04;
@@ -391,6 +386,7 @@ export class RoomProps {
     const dry = new THREE.MeshLambertMaterial({ color: 0x8a7343 });
     for (const [px, py, pz, r] of [[0.15, 0.7, 0.1, 0.26], [-0.12, 0.88, -0.1, 0.28], [0.08, 1.05, -0.05, 0.24], [-0.05, 0.55, 0.18, 0.21]]) mesh(this.wilted, ballGeometry, dry, [tom.x + px, py, tom.z + pz], [r, r * 0.55, r]);
     const stem = mesh(this.wilted, boxGeometry, dry, [tom.x + 0.05, 0.95, tom.z], [0.07, 0.9, 0.07]); stem.rotation.z = -0.35;
+    bake(this.wilted);
     g('greenhouse').add(this.wilted);
     const corn = obj('corn');
     this.cobs = this.instanced(horrorMaterials.corn, ballGeometry, 3, g('greenhouse'));
@@ -412,10 +408,11 @@ export class RoomProps {
       mesh(plant, boxGeometry, M.leaf, [0, 0.12, 0], [0.025, 0.24, 0.025]);
       mesh(plant, ballGeometry, M.leafLight, [0.05, 0.17, 0], [0.07, 0.025, 0.035]);
       mesh(plant, ballGeometry, M.leafLight, [-0.05, 0.22, 0], [0.07, 0.025, 0.035]);
+      bake(plant);
       flowerHead(plant, this.potPlants.length);
       plant.visible = false; this.potPlants.push(plant); g('greenhouse').add(plant);
     }
-    this.floorCan = this.makeCan(); this.floorCan.position.set(canSpot.x, 0, canSpot.z); g('greenhouse').add(this.floorCan);
+    this.floorCan = this.makeCan(); bake(this.floorCan); this.floorCan.position.set(canSpot.x, 0, canSpot.z); g('greenhouse').add(this.floorCan);
     this.can = this.makeCan(); this.held.add(this.can);
     this.drops = this.instanced(M.drop, boxGeometry, 10, this.held);
     this.scissors = new THREE.Group();

@@ -1,14 +1,15 @@
-import { test, expect, boot, command, enterRoom, idle, leaveRoom, moveAxis, precondition, ROOM_DOORS, snapshot, solveKey } from "../mansion-harness";
+import { test, expect, boot, command, enterRoom, idle, moveAxis, precondition, snapshot, solveKey, walkTo } from "../mansion-harness";
 
-test("walk through every doorway and back using only the keyboard", async ({ page }) => {
+test("walks from the foyer through the hall into the study and back using only the keyboard", async ({ page }) => {
   await boot(page);
-  for (const area of ["sitting", "dog", "storage", "music", "aquarium", "kitchen", "greenhouse", "study"] as const) {
-    await enterRoom(page, area);
-    expect((await snapshot(page)).area).toBe(area);
-    await leaveRoom(page, ROOM_DOORS[area].x);
+  const route: ["x" | "z", number, string][] = [
+    ["z", -1.5, "hall"], ["x", -4.6, "hall"], ["z", -5, "hall"], ["x", -7.2, "study"],
+    ["x", -4.6, "hall"], ["z", -1.5, "hall"], ["x", 0, "hall"], ["z", 5.4, "foyer"],
+  ];
+  for (const [axis, value, area] of route) {
+    await moveAxis(page, axis, value);
+    expect((await snapshot(page)).area, `${axis}=${value}`).toBe(area);
   }
-  await moveAxis(page, "x", 0);
-  expect((await snapshot(page)).area).toBe("hallway");
 });
 
 test("typing, composition, command history and movement remain separate", async ({ page }) => {
@@ -56,7 +57,6 @@ test("typing, composition, command history and movement remain separate", async 
 test("discovery updates the HUD; collection and dictionary reveal only requested words", async ({ page }) => {
   await boot(page);
   await enterRoom(page, "sitting");
-  await moveAxis(page, "z", -5.1);
   await precondition(page, "sitting discovery counter is initially empty", state => state.counters.sitting.found === 0);
   await command(page, "talk person");
   await precondition(page, "talk completed as a discovery", state => state.discoveries.sitting.includes("talk"));
@@ -83,33 +83,29 @@ test("the dog walks through doors and unlocks sitting-room play", async ({ page 
   await enterRoom(page, "sitting");
   await command(page, "play");
   expect((await snapshot(page)).hidden.sitting).not.toContain("play");
-  await leaveRoom(page, 0);
   await enterRoom(page, "dog");
-  await moveAxis(page, "z", -5.5);
   await command(page, "come dog");
   await precondition(page, "come made the dog a follower", state => state.dog.following && state.hidden.dog.includes("come"));
-  await leaveRoom(page, 8);
-  await precondition(page, "dog followed through its doorway", state => state.dog.area === "hallway");
+  await enterRoom(page, "study");
+  await precondition(page, "dog followed through its doorway", state => state.dog.area === "study", 20_000);
   await enterRoom(page, "sitting");
-  await moveAxis(page, "z", -5.2);
-  await precondition(page, "dog walked into the sitting room", state => state.dog.area === "sitting");
+  await precondition(page, "dog walked into the sitting room", state => state.dog.area === "sitting", 20_000);
   const count = (await snapshot(page)).counters.sitting.found;
   await command(page, "play dog");
   await precondition(page, "play with the visiting dog is a hidden discovery", state => state.hidden.sitting.includes("play"));
   expect((await snapshot(page)).counters.sitting.found).toBe(count);
 });
 
-test("the complete key puzzle uses moved box, climbing and the locked door", async ({ page }) => {
+test("the complete key puzzle uses moved box, climbing and the locked closet", async ({ page }) => {
   await boot(page);
-  await moveAxis(page, "x", 18.5);
+  await walkTo(page, "gallery");
   await command(page, "open door");
   expect((await snapshot(page)).lockedDoorOpen).toBe(false);
   await enterRoom(page, "storage");
   await command(page, "get key");
   expect((await snapshot(page)).key.held).toBe(false);
   await solveKey(page);
-  await leaveRoom(page, 16);
-  await moveAxis(page, "x", 18.5);
+  await walkTo(page, "gallery");
   await command(page, "open door");
-  await precondition(page, "held key opened the locked hallway door", state => state.lockedDoorOpen && state.hidden.hallway.includes("open"));
+  await precondition(page, "held key opened the locked closet", state => state.lockedDoorOpen && state.hidden.gallery.includes("open"));
 });

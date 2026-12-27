@@ -36,7 +36,8 @@ export class RoomBuilder {
     batch.parts.push({ position, size, rotationY });
     this.batches.set(key, batch);
   }
-  finish(group: THREE.Group) {
+  /** `shadows`: whether these parts cast shadows (architecture does not; furniture does). */
+  finish(group: THREE.Group, shadows = true) {
     const matrix = new THREE.Matrix4(), rotation = new THREE.Matrix4();
     for (const { geometry, material, parts } of this.batches.values()) {
       const mesh = new THREE.InstancedMesh(geometry, material, parts.length);
@@ -47,7 +48,7 @@ export class RoomBuilder {
         mesh.setMatrixAt(i, matrix);
       });
       mesh.computeBoundingSphere();
-      mesh.castShadow = material !== materials.wall; mesh.receiveShadow = true;
+      mesh.castShadow = shadows && material !== materials.wall; mesh.receiveShadow = true;
       group.add(mesh);
     }
   }

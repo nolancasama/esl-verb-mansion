@@ -76,6 +76,7 @@ window.addEventListener('focus', clearMovement);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearMovement(); });
 
 let previousTime = performance.now();
+let autopilot: { x: number; z: number }[] = [];
 let inspecting = false;
 function frame(now: number): void {
   const dt = Math.min((now - previousTime) / 1000, 0.1);
@@ -89,6 +90,12 @@ function frame(now: number): void {
   if (inspecting && ui.investigation.looking) { view?.lookAround(-x * dt * 1.1, -z * dt * 0.8); x = 0; z = 0; }
   // Typing in danger slows the monster (within a budget the simulation keeps).
   mansion.setTyping(document.activeElement === ui.input);
+  // Test autopilot (?test=1 only): walk the real movement input along the planned route.
+  if (autopilot.length && !x && !z) {
+    const p = mansion.snapshot().player;
+    while (autopilot.length && Math.hypot(autopilot[0].x - p.x, autopilot[0].z - p.z) < 0.06) autopilot.shift();
+    if (autopilot.length) { const d = Math.hypot(autopilot[0].x - p.x, autopilot[0].z - p.z); x = (autopilot[0].x - p.x) / d; z = (autopilot[0].z - p.z) / d; }
+  }
   mansion.move(x, z); mansion.step(dt); consumeEvents();
   const snapshot = mansion.snapshot();
   audio.horror(snapshot.monster, snapshot.player, snapshot.area);
@@ -107,6 +114,11 @@ const seam = {
       const snapshot = mansion.snapshot();
       view?.update(snapshot, 0); ui.update(snapshot, view ? position => view!.project(position) : undefined);
     },
+    /** Walk to a point with the movement input along the simulation's own route (doorways, around furniture). */
+    walkTo: (x: number, z: number) => { clearMovement(); autopilot = mansion.planRoute(x, z); return autopilot.length; },
+    walking: () => autopilot.length > 0,
+    /** Evidence only: look down on the whole ground floor. */
+    overview: (on: boolean) => { if (view) view.overview = on; const snapshot = mansion.snapshot(); view?.update(snapshot, 0); },
     /** Wake the monster, send it to rest, or put it somewhere (tests only; grants nothing). */
     monster: (command: Parameters<Mansion['debugMonster']>[0]) => {
       mansion.debugMonster(command); consumeEvents();

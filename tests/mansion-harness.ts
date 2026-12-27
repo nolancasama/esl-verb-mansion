@@ -1,11 +1,19 @@
 import { test as base, expect, type Page } from "@playwright/test";
 
-export type Area = "hallway" | "sitting" | "dog" | "storage" | "study" | "kitchen" | "aquarium" | "greenhouse" | "music";
+export type Area = "foyer" | "hall" | "gallery" | "service" | "sitting" | "dog" | "storage" | "study" | "kitchen" | "aquarium" | "greenhouse" | "music";
 /** Door x of each room, and whether it lies south of the hallway. */
-export const ROOM_DOORS: Record<Exclude<Area, "hallway">, { x: number; south: boolean }> = {
-  study: { x: -8, south: false }, sitting: { x: 0, south: false }, dog: { x: 8, south: false }, storage: { x: 16, south: false },
-  greenhouse: { x: -8, south: true }, kitchen: { x: 0, south: true }, aquarium: { x: 8, south: true }, music: { x: 16, south: true },
+/** A clear standing spot in each room (matches src/sim/legacy.ts SPOTS). */
+export const SPOTS: Record<Area, [number, number]> = {
+  foyer: [0, 5.4], hall: [2.5, -1.5], gallery: [11.2, 4.5], service: [1, -12.4],
+  sitting: [-9.5, 3.9], dog: [-9.5, -11.1], storage: [-11.1, -17.25], study: [-9.5, -4.1],
+  greenhouse: [9, -23.1], kitchen: [-2, -19.1], aquarium: [10.5, -15.1], music: [10.5, -8.1],
 };
+/** Old room-frame coordinates (before the 2026-12-27 redesign) mapped into the new mansion, per room. */
+const LEGACY: Partial<Record<Area, [number, number]>> = {
+  study: [-1.5, 1], sitting: [-9.5, 9], dog: [-17.5, -6], storage: [-25.5, -13],
+  greenhouse: [17, -25], kitchen: [-2, -21], aquarium: [2.5, -17], music: [-5.5, -10],
+};
+export const L = (area: Area, x: number, z: number): [number, number] => [x + (LEGACY[area]?.[0] ?? 0), z + (LEGACY[area]?.[1] ?? 0)];
 export interface MansionSnapshot {
   area: Area;
   player: { x: number; y: number; z: number; facing: number; action: string | null; clip: string; grounded: boolean; hidden?: string | null; running?: boolean };
@@ -40,6 +48,9 @@ interface MansionSeam {
   snapshot(): MansionSnapshot;
   place?(area: Area, x: number, z: number): void;
   step?(seconds: number): void;
+  overview?(on: boolean): void;
+  walkTo?(x: number, z: number): number;
+  walking?(): boolean;
   monster?(command: "wake" | "rest" | { area: string; x: number; z: number; facing?: number }): void;
 }
 declare global { interface Window { __mansion: MansionSeam } }
@@ -114,17 +125,18 @@ export async function moveAxis(page: Page, axis: "x" | "z", target: number) {
     });
   } finally { await page.keyboard.up(key); }
 }
-export async function enterRoom(page: Page, area: Exclude<Area, "hallway">) {
-  const door = ROOM_DOORS[area];
-  await moveAxis(page, "x", door.x);
-  await moveAxis(page, "z", door.south ? 1.25 : -4.25);
-  await precondition(page, `player walked through the ${area} doorway`, state => state.area === area);
+/** Walk (with the movement input, along the simulation's own route through doorways) to a point or a room's spot. */
+export async function walkTo(page: Page, to: Area | [number, number]) {
+  const [x, z] = typeof to === "string" ? SPOTS[to] : to;
+  await idle(page);
+  const steps = await page.evaluate(({ x, z }) => window.__mansion.walkTo!(x, z), { x, z });
+  expect(steps, `HARNESS_PRECONDITION_FAILED: a route to ${x},${z} exists`).toBeGreaterThan(0);
+  await precondition(page, `walked to ${x},${z}`, state => Math.hypot(state.player.x - x, state.player.z - z) < 0.15, 45_000);
+  await page.waitForFunction(() => !window.__mansion.walking!(), undefined, { timeout: 5_000 });
 }
-export async function leaveRoom(page: Page, center: number) {
-  await moveAxis(page, "z", (await snapshot(page)).player.z > 0 ? 1.2 : -4.2);
-  await moveAxis(page, "x", center);
-  await moveAxis(page, "z", -1.4);
-  await precondition(page, "player walked back into the hallway", state => state.area === "hallway");
+export async function enterRoom(page: Page, area: Area) {
+  await walkTo(page, area);
+  await precondition(page, `player walked into the ${area}`, state => state.area === area);
 }
 export async function place(page: Page, area: Area, x: number, z: number) {
   await idle(page);
@@ -137,19 +149,19 @@ export async function place(page: Page, area: Area, x: number, z: number) {
 
 /** Solve with physical positioning and commands; the seam never grants puzzle state. */
 export async function solveKey(page: Page, capture?: (name: string, command: string) => Promise<void>) {
-  await precondition(page, "storage box starts away from the platform", state => state.area === "storage" && state.box.x < 15);
-  await moveAxis(page, "z", -4.2);
-  await moveAxis(page, "x", 13.35);
-  await moveAxis(page, "z", -5.4);
+  await precondition(page, "storage box starts away from the platform", state => state.area === "storage" && state.box.x < L("storage", 15, 0)[0]);
+  await moveAxis(page, "z", L("storage", 0, -4.2)[1]);
+  await moveAxis(page, "x", L("storage", 13.35, 0)[0]);
+  await moveAxis(page, "z", L("storage", 0, -5.4)[1]);
   for (let i = 0; i < 4; i++) {
     if (capture && i === 0) await capture("storage-push", "push box");
     else await command(page, "push box");
   }
-  await precondition(page, "four pushes moved the box toward the platform", state => state.box.x > 16.5);
-  await moveAxis(page, "z", -4.25);
+  await precondition(page, "four pushes moved the box toward the platform", state => state.box.x > L("storage", 16.5, 0)[0]);
+  await moveAxis(page, "z", L("storage", 0, -4.25)[1]);
   await moveAxis(page, "x", (await snapshot(page)).box.x);
   for (let i = 0; i < 2; i++) await command(page, "push box");
-  await precondition(page, "box is beside the platform", state => state.box.z < -6.1);
+  await precondition(page, "box is beside the platform", state => state.box.z < L("storage", 0, -6.1)[1]);
   if (capture) await capture("storage-climb", "climb box");
   else await command(page, "climb box");
   await precondition(page, "player climbed onto the moved box", state => state.player.grounded && state.player.y > 0.85);

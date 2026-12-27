@@ -1,4 +1,4 @@
-import { test, expect, boot, command, enterRoom, idle, moveAxis, place, precondition, snapshot } from "../mansion-harness";
+import { test, expect, boot, command, enterRoom, idle, L, moveAxis, place, precondition, snapshot } from "../mansion-harness";
 
 test("read: first-person paper, one-word lookup, Escape back to walking", async ({ page }) => {
   await boot(page);
@@ -46,7 +46,7 @@ test("look: the dirty tank hides its numbers; clean, look, and the journal keeps
 
 test("combination lock: keyboard dials, a wrong pull, the right numbers, the note inside", async ({ page }) => {
   await boot(page);
-  await place(page, "music", 16, 1.9);
+  await place(page, "music", ...L("music", 16, 1.9));
   await command(page, "open the chest");
   await precondition(page, "turning the chest dials", state => state.inspect?.mode === "lock" && state.inspect.lock === "chest");
   const panel = page.getByTestId("lock-panel");
@@ -64,7 +64,7 @@ test("combination lock: keyboard dials, a wrong pull, the right numbers, the not
 
 test("journal rereads a document without changing the world; IME Enter never leaves the view", async ({ page }) => {
   await boot(page);
-  await place(page, "study", -8, -5.1);
+  await place(page, "study", ...L("study", -8, -5.1));
   await command(page, "read the note");
   await precondition(page, "study note read", state => state.rooms.puzzle.read.includes("study-note"));
   // A Japanese IME composition in the command box: Enter must not submit or leave the paper.

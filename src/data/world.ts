@@ -127,7 +127,7 @@ export const OBJECTS: readonly WorldObject[] = [
   object('sitting-rug', 'rug', 'sitting', -9.6, 3.6, 3.4, 2.2, .02, []),
   object('study-shelf', 'shelf', 'study', -12.78, -2.7, .44, 1.9, 2.5, [], { names: ['book'] }),
   object('globe', 'globe', 'study', -6.4, -2.1, .55, .55, 1.15, []),
-  object('dog-bed', 'dogbed', 'dog', -12.2, -10.4, 1, .8, .2, [], { solid: false }),
+  object('dog-bed', 'dogbed', 'dog', -12.25, -10.6, 1, .8, .2, [], { solid: false }),
   object('crate', 'crate', 'storage', -10.5, -22.55, .8, .8, .8, []),
   object('storage-rack', 'rack', 'storage', -12.8, -20.2, .4, 1.6, 2, []),
   object('oven', 'oven', 'kitchen', 5.0, -21.6, .9, 1.6, 1.05, []),

@@ -523,6 +523,8 @@ export class Mansion {
     a.end = { x: this.player.x + dir.x * travel, z: this.player.z + dir.z * travel, y: 0 };
     if (travel < .005) { a.success = false; a.clip = this.player.clip = 'strain'; this.remark(TEXT.blocked, 'refused'); }
   }
+  /** Test support: the walking route the player would take to a point (doorways, around furniture). Changes nothing. */
+  planRoute(x: number, z: number): Point[] { return routeBetween(this.player, { x, z }, passableFor(this.rooms), this.objects()); }
   /** A walking route for companions through open doorways and around furniture. */
   private route(from: Point, to: Point): Point[] { return routeBetween(from, to, passableFor(this.rooms), this.objects(), 'dog'); }
   private face(target: Point): void { this.player.facing = Math.atan2(target.x - this.player.x, target.z - this.player.z); }

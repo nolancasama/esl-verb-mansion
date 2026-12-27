@@ -92,7 +92,7 @@ export class MansionAudio {
     const context = this.context;
     if (!context || context.state !== 'running') return;
     if (!this.musicGain) { this.musicGain = context.createGain(); this.musicGain.gain.value = 0; this.musicGain.connect(context.destination); }
-    const volume = !this.enabled || !on ? 0 : area === 'music' ? 1 : area === 'hallway' ? 0.3 : 0.08;
+    const volume = !this.enabled || !on ? 0 : area === 'music' ? 1 : ['hall', 'gallery', 'aquarium'].includes(area) ? 0.3 : 0.08;
     this.musicGain.gain.setTargetAtTime(volume, context.currentTime, 0.25);
     if (!on || !this.enabled) { this.musicStep = 0; this.musicTime = 0; return; }
     if (this.musicTime < context.currentTime) this.musicTime = context.currentTime + 0.05;

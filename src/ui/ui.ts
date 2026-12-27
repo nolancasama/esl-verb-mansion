@@ -8,8 +8,8 @@ import { HorrorHUD, type HorrorHooks } from './horror';
 import type { Difficulty, InhabitantView, MonsterView } from '../sim/contract';
 import './style.css';
 
-/** Collection order: the original three rooms, then the newer ones, then the hallway. */
-const COLLECTION_ORDER: readonly Area[] = ['sitting', 'dog', 'storage', 'study', 'kitchen', 'aquarium', 'greenhouse', 'music', 'hallway'];
+/** Collection order: the original three rooms, then the newer ones, then the hall and gallery (hidden verbs only). */
+const COLLECTION_ORDER: readonly Area[] = ['sitting', 'dog', 'storage', 'study', 'kitchen', 'aquarium', 'greenhouse', 'music', 'hall', 'gallery'];
 const roomName = (area: string): string => area === 'dog' ? '犬のへや' : ROOMS[area as Area]?.name ?? area;
 type Project = (position: { x: number; y: number; z: number }) => { x: number; y: number; visible?: boolean };
 
@@ -155,7 +155,7 @@ export class MansionUI {
     if (counterSignature !== this.counterSignature) {
       this.counterSignature = counterSignature;
       this.room.innerHTML = roomName(snapshot.area);
-      this.counter.hidden = snapshot.area === 'hallway';
+      this.counter.hidden = !count?.total;
       this.counter.innerHTML = count ? `発見した<ruby>動詞<rt>どうし</rt></ruby>：${count.found} / ${count.total}` : '';
     }
     this.key.hidden = !snapshot.key.held;
