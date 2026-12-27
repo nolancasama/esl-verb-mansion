@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { doorZ, FRONT_DOOR, HALL, OBJECTS, ROOMS, SIDE_ROOMS, type Area, type WorldObject } from '../data/world';
+import { doorZ, HALL, OBJECTS, ROOMS, SIDE_ROOMS, type Area, type WorldObject } from '../data/world';
 import { PuzzleProps } from './puzzles';
-import type { RoomState } from '../sim/deeds';
 import { buildFurniture, RoomProps, roomMaterials } from './rooms';
 import { DogRig, HumanRig } from './rigs';
+import { buildHorrorFurniture, hallwayGaps, HorrorProps, type HorrorRooms } from './horror';
+import type { InhabitantView, MonsterView } from '../sim/contract';
 import { boxGeometry, ballGeometry, ringGeometry, materials, CAMERA_OFFSET, blobGeometry, blobMaterial, RoomBuilder, mesh } from './kit';
 
 export interface ViewSnapshot {
@@ -17,9 +18,12 @@ export interface ViewSnapshot {
   timeline: { verb: string; phase: string; progress: number; target: string | null } | null;
   time: number;
   props?: { ball: { x: number; y: number; z: number } };
-  rooms: RoomState;
-  /** First-person investigation: where the eyes are and what they rest on. */
-  inspect?: { mode: string; target: string; eye: { x: number; y: number; z: number }; focus: { x: number; y: number; z: number }; fov: number } | null;
+  rooms: HorrorRooms;
+  /** First-person investigation (and hiding): where the eyes are and what they rest on. */
+  inspect?: { mode: string; target: string; eye: { x: number; y: number; z: number }; focus: { x: number; y: number; z: number }; fov: number; yawRange?: number; pitchRange?: number; style?: string } | null;
+  monster?: MonsterView;
+  inhabitants?: InhabitantView[];
+  caught?: number | null;
 }
 export interface ViewEvent { type: string; text?: string; verb?: string; area?: string; cue?: string; effect?: string; target?: string }
 
@@ -41,7 +45,9 @@ export class MansionView {
   private camera = new THREE.OrthographicCamera(-6, 6, 4, -4, 0.1, 100);
   /** The player's eyes, used only while investigating. */
   private eyes = new THREE.PerspectiveCamera(50, 1, 0.03, 40);
-  private firstPerson = { key: '', blend: 0, yaw: 0, pitch: 0, zoom: 1, dragging: false, lastX: 0, lastY: 0 };
+  private firstPerson = { key: '', blend: 0, yaw: 0, pitch: 0, zoom: 1, dragging: false, lastX: 0, lastY: 0, yawRange: 0.55, pitchRange: 0.4 };
+  private horror!: HorrorProps;
+  private monsterBlob!: THREE.Mesh;
   private eyeStart = new THREE.Vector3();
   private eyeTarget = new THREE.Vector3();
   private eyeFocus = new THREE.Vector3();
@@ -51,7 +57,7 @@ export class MansionView {
   private player = new HumanRig(0x2f8fd0);
   private blobs: THREE.Mesh[] = [];
   private groundY = 0;
-  private light = new THREE.DirectionalLight(0xfff3dd, 1.9);
+  private light = new THREE.DirectionalLight(0xffe7c4, 1.75);
   private guests = new Map<string, HumanRig>();
   private roomProps: RoomProps;
   private dog = new DogRig();
@@ -97,7 +103,7 @@ export class MansionView {
   constructor(private host: HTMLElement, onSelect: (id: string | null) => void) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(1);
-    this.renderer.setClearColor(0xd1dfdf);
+    this.renderer.setClearColor(0x171a28);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.setAttribute('aria-label', 'ことばのおやしき');
     this.host.append(this.renderer.domElement);
@@ -105,7 +111,7 @@ export class MansionView {
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
     this.hardwareRenderer = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
     console.info(`[Verb Mansion] WebGL renderer: ${this.hardwareRenderer}`);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9b94, 1.75));
+    this.scene.add(new THREE.HemisphereLight(0xe4e6ff, 0x4a4256, 1.55));
     // One small shadow map over the active area shows how high the box and platform are.
     this.renderer.shadowMap.enabled = true;
     this.light.castShadow = true;
@@ -124,6 +130,8 @@ export class MansionView {
     }
     this.roomProps = new RoomProps(this.groups, this.scene, (index, out) => this.player.handWorld(index, out));
     this.puzzleProps = new PuzzleProps(this.groups);
+    this.horror = new HorrorProps(this.scene, this.groups);
+    this.monsterBlob = mesh(this.scene, blobGeometry, blobMaterial, [0, 0, 0], [0.5, 1, 0.5]);
     // A short dip to dark hides the switch between the room camera and the player's eyes.
     this.fade = document.createElement('div');
     this.fade.className = 'view-fade';
@@ -261,7 +269,9 @@ export class MansionView {
         for (let i = 0; i < edges.length; i += 2) out.push([edges[i], edges[i + 1]]);
         return out;
       };
-      for (const [a, b] of segments([...north, FRONT_DOOR.x].sort((a, b) => a - b))) builder.box(materials.wall, [(a + b) / 2, 1.1, HALL.minZ], [b - a, 2.2, 0.14]);
+      const gaps = hallwayGaps(), edges = [HALL.minX, ...gaps.flatMap(g => [g.x - g.half, g.x + g.half]), HALL.maxX];
+      for (let i = 0; i < edges.length; i += 2) builder.box(materials.wall, [(edges[i] + edges[i + 1]) / 2, 1.1, HALL.minZ], [edges[i + 1] - edges[i], 2.2, 0.14]);
+      for (const g of gaps.filter(g => g.half !== 0.85)) builder.box(materials.wall, [g.x, 2.16, HALL.minZ], [g.half * 2, 0.08, 0.14]);
       for (const [a, b] of segments(southDoors)) builder.box(materials.trim, [(a + b) / 2, 0.06, HALL.maxZ], [b - a, 0.12, 0.12]);
       for (const side of [-1, 1]) builder.box(materials.wall, [side < 0 ? HALL.minX : HALL.maxX, 1.1, room.z], [0.14, 2.2, room.depth]);
       for (const center of north) {
@@ -291,7 +301,7 @@ export class MansionView {
     }
     for (const object of OBJECTS.filter(object => object.area === area)) {
       const { x, z, width: w, depth: d, height: h, kind } = object;
-      if (buildFurniture(builder, object)) continue;
+      if (buildHorrorFurniture(builder, object) || buildFurniture(builder, object)) continue;
       if (kind === 'chair') {
         builder.box(materials.wood, [x, h - 0.05, z], [w, 0.1, d]);
         builder.box(materials.darkWood, [x, 0.72, z - d / 2 + 0.05], [w, 0.55, 0.1]);
@@ -319,6 +329,10 @@ export class MansionView {
   }
 
   setObjects(objects: readonly WorldObject[]) {
+    // Restored people appear later; they get selection proxies from the start.
+    const people = ['gardener', 'chef'].filter(id => !objects.some(o => o.id === id))
+      .map(id => ({ id, kind: 'person', area: id === 'gardener' ? 'greenhouse' : 'kitchen', x: 0, z: 0, width: 0.42, depth: 0.42, height: 1.5, capabilities: [] }) as WorldObject);
+    objects = [...objects, ...people];
     this.objectData = objects;
     this.pickables = objects.map(object => {
       const proxy = new THREE.Mesh(boxGeometry);
@@ -348,7 +362,10 @@ export class MansionView {
       this.transition = this.previousArea ? 0.6 : 0;
     }
     this.transition = Math.max(0, this.transition - dt);
-    for (const [area, group] of this.groups) group.visible = area === this.area || (this.transition > 0 && area === this.previousArea);
+    // Through the eyes from a north room (or hiding there), the hallway beyond its doorway is drawn too.
+    const eyesOpen = !!snapshot.inspect;
+    this.alsoShown = eyesOpen && ROOMS[snapshot.area].side === 'north' ? 'hallway' : null;
+    for (const [area, group] of this.groups) group.visible = this.shown(area);
     const room = ROOMS[snapshot.area];
     const ease = this.previousArea ? 1 - Math.exp(-dt * 6) : 1;
     // Rooms fit whole between the top HUD and the command box; the long hallway scrolls with the player.
@@ -428,8 +445,13 @@ export class MansionView {
     }
     this.puzzleProps.update(snapshot, dt);
     const firstPerson = this.updateEyes(snapshot, dt);
-    this.player.root.visible = !firstPerson;
-    this.blobs[0].visible = !firstPerson;
+    this.horror.update(snapshot, dt, area => this.shown(area), firstPerson);
+    const m = snapshot.monster;
+    this.monsterBlob.visible = this.horror.monster.root.visible;
+    if (m) this.monsterBlob.position.set(m.x, 0.036, m.z);
+    const hidden = !!(snapshot.player as { hidden?: string | null }).hidden;
+    this.player.root.visible = !firstPerson && !hidden;
+    this.blobs[0].visible = !firstPerson && !hidden;
     this.symbols.visible = !firstPerson;
     // Discovery confetti would fly straight through the eyes; the card and the chime still celebrate.
     if (firstPerson) this.particles.visible = false;
@@ -440,8 +462,8 @@ export class MansionView {
   /** Look around a little while investigating (radians). Limited, so the view stays on the thing being examined. */
   lookAround(yaw: number, pitch: number) {
     const fp = this.firstPerson;
-    fp.yaw = THREE.MathUtils.clamp(fp.yaw + yaw, -0.55, 0.55);
-    fp.pitch = THREE.MathUtils.clamp(fp.pitch + pitch, -0.4, 0.4);
+    fp.yaw = THREE.MathUtils.clamp(fp.yaw + yaw, -fp.yawRange, fp.yawRange);
+    fp.pitch = THREE.MathUtils.clamp(fp.pitch + pitch, -fp.pitchRange, fp.pitchRange);
   }
   /** Lean in (positive) or back. 1 is the normal view; up to 2.6 times closer. */
   zoomBy(amount: number) { this.firstPerson.zoom = THREE.MathUtils.clamp(this.firstPerson.zoom + amount, 1, 2.6); }
@@ -461,6 +483,7 @@ export class MansionView {
       fp.key = key;
     }
     if (!inspect) { fp.dragging = false; return false; }
+    fp.yawRange = inspect.yawRange ?? 0.55; fp.pitchRange = inspect.pitchRange ?? 0.4;
     fp.blend = Math.min(1, fp.blend + dt / 0.55);
     const t = fp.blend * fp.blend * (3 - 2 * fp.blend);
     this.eyeTarget.set(inspect.eye.x, inspect.eye.y, inspect.eye.z);
@@ -484,7 +507,8 @@ export class MansionView {
   }
 
   /** The active area, or the one being left during a camera transition. */
-  private shown(area: Area): boolean { return area === this.area || (this.transition > 0 && area === this.previousArea); }
+  private alsoShown: Area | null = null;
+  private shown(area: Area | 'cellar'): boolean { return area === this.area || (this.transition > 0 && area === this.previousArea) || area === this.alsoShown; }
 
   private updateProps(snapshot: ViewSnapshot) {
     const { player: p, time, timeline } = snapshot;
@@ -542,7 +566,9 @@ export class MansionView {
       else if (id === 'dog') { proxy.position.set(snapshot.dog.x, 0.3, snapshot.dog.z); proxy.userData.area = snapshot.dog.area; }
       else {
         const npc = snapshot.npcs.find(npc => npc.id === id);
+        const person = snapshot.inhabitants?.find(p => p.id === id || (id === 'scarecrow' && p.id === 'gardener') || (id === 'ghost' && p.id === 'chef'));
         if (npc) { proxy.position.set(npc.x, 0.75, npc.z); proxy.userData.area = npc.area; }
+        else if (person) { proxy.position.set(person.x, 0.8, person.z); proxy.userData.area = person.area; }
       }
       proxy.updateMatrixWorld();
       if (id === (snapshot.timeline?.target ?? snapshot.selected ?? snapshot.nearby)) {

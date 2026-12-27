@@ -54,9 +54,9 @@ export class InvestigationUI {
       <button type="button" class="pull" data-testid="lock-pull">ひっぱる（Space）</button>
       <p class="lock-help">← → で えらぶ　↑ ↓ で まわす　すうじキーでも OK</p></div>`);
     this.journalToast = add(`<div id="journal-toast" role="status" hidden>📓 てちょうに かきとめた</div>`);
-    this.ending = add(`<div id="ending" data-testid="ending" role="dialog" hidden><h2>おやしきから でられた！</h2>
-      <p><ruby>大<rt>おお</rt></ruby>きな カギで、げんかんの ドアが あいた。そとは あさの ひかり。</p><p class="ending-count"></p>
-      <button type="button" data-testid="ending-continue">つづける</button></div>`);
+    this.ending = add(`<div id="ending" data-testid="ending" role="dialog" hidden><p class="ending-chapter">だい 1 しょう　おわり</p><h2>かいだんの とびらが ひらいた！</h2>
+      <p>にわしの おじさんと コックの おばさんが、もとの すがたに もどった。<br>でも、2かいにも まだ のろわれた 人が いる……。</p><p class="ending-count"></p>
+      <p class="ending-next">つづく……</p><button type="button" data-testid="ending-continue">つづける</button></div>`);
     this.journal = root.querySelector('#journal-content')!;
     const dials = this.lockPanel.querySelector('.dials')!;
     for (let i = 0; i < 3; i++) {
@@ -127,9 +127,11 @@ export class InvestigationUI {
       this.bar.hidden = !inspect;
       if (inspect) {
         const kind = OBJECTS.find(o => o.id === inspect.target)?.kind ?? '';
-        const icon = inspect.mode === 'read' ? '📖' : inspect.mode === 'lock' ? '🔒' : '🔍';
-        this.bar.querySelector('.inspect-what')!.textContent = `${icon} ${nounJa(kind)} / ${nounLabel(kind)}`;
-        this.bar.querySelector('.inspect-help')!.textContent = inspect.mode === 'look' ? 'やじるし・ドラッグ：見まわす　＋－・ホイール：ちかづく' : '';
+        const icon = inspect.mode === 'read' ? '📖' : inspect.mode === 'lock' ? '🔒' : inspect.mode === 'hide' ? '🤫' : '🔍';
+        this.bar.querySelector('.inspect-what')!.textContent = inspect.mode === 'hide' ? `${icon} かくれている……` : `${icon} ${nounJa(kind)} / ${nounLabel(kind)}`;
+        this.bar.querySelector('.inspect-help')!.textContent = inspect.mode === 'look' ? 'やじるし・ドラッグ：見まわす　＋－・ホイール：ちかづく' : inspect.mode === 'hide' ? 'やじるし・ドラッグ：のぞく' : '';
+        this.bar.querySelector('[data-back]')!.textContent = inspect.mode === 'hide' ? 'でる（Esc）' : 'もどる（Esc）';
+        this.bar.classList.toggle('hiding', inspect.mode === 'hide');
         (this.bar.querySelector('.inspect-tools') as HTMLElement).classList.toggle('no-zoom', inspect.mode !== 'look');
       }
     }
@@ -165,14 +167,14 @@ export class InvestigationUI {
     if (this.endingAt && snapshot.time >= this.endingAt) {
       this.endingAt = 0;
       const found = Object.values(snapshot.discoveries).reduce((n, list) => n + list.length, 0), total = Object.values(snapshot.counters).reduce((n, c) => n + c.total, 0);
-      this.ending.querySelector('.ending-count')!.innerHTML = `みつけた <ruby>動詞<rt>どうし</rt></ruby>：${found} / ${total}　まだ ある かも……？`;
+      this.ending.querySelector('.ending-count')!.innerHTML = `みつけた <ruby>動詞<rt>どうし</rt></ruby>：${found} / ${total}`;
       this.ending.hidden = false;
     }
   }
 
   handleEvent(event: SimEvent, time: number): void {
     if (event.type === 'journal') { this.journalToast.hidden = false; this.journalToastUntil = time + 2.6; }
-    if (event.type === 'effect' && event.effect === 'escape') this.endingAt = time + 1.6;
+    if (event.type === 'effect' && (event.effect === 'chapter-end' || event.effect === 'escape')) this.endingAt = time + 2.2;
   }
 
   openReader(id: string, source: 'world' | 'journal'): void {

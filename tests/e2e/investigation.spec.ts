@@ -7,11 +7,11 @@ test("read: first-person paper, one-word lookup, Escape back to walking", async 
   await precondition(page, "camera at the eyes", state => state.render.camera === "first-person");
   const reader = page.getByTestId("reader");
   await expect(reader).toBeVisible();
-  await expect(reader).toContainText("You need the big key.");
+  await expect(reader).toContainText("A monster lives in this house.");
   // No translation of the passage is shown; only a tapped word gets its meaning.
   await expect(page.getByTestId("word-pop")).toBeHidden();
-  await reader.locator('button[data-word="locked"]').click();
-  await expect(page.getByTestId("word-pop")).toContainText("カギが かかっている");
+  await reader.locator('button[data-word="monster"]').click();
+  await expect(page.getByTestId("word-pop")).toContainText("かいぶつ");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("word-pop")).toBeHidden();
   expect((await snapshot(page)).inspect?.mode).toBe("read");

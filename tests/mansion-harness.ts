@@ -8,7 +8,7 @@ export const ROOM_DOORS: Record<Exclude<Area, "hallway">, { x: number; south: bo
 };
 export interface MansionSnapshot {
   area: Area;
-  player: { x: number; y: number; z: number; facing: number; action: string | null; clip: string; grounded: boolean };
+  player: { x: number; y: number; z: number; facing: number; action: string | null; clip: string; grounded: boolean; hidden?: string | null; running?: boolean };
   dog: { area: Area; x: number; z: number; mode: string; following: boolean; clip: string };
   box: { x: number; z: number };
   key: { held: boolean };
@@ -22,7 +22,10 @@ export interface MansionSnapshot {
   selected: string | null;
   timeline: { verb: string; phase: string; progress: number; target: string | null } | null;
   render: { calls: number; triangles: number; renderer: string; camera?: "room" | "first-person"; firstPerson?: { blend: number; fov: number; position: number[] } | null };
-  inspect: { mode: "look" | "read" | "lock"; target: string; doc?: string; lock?: string; fov: number; eye: { x: number; y: number; z: number } } | null;
+  inspect: { mode: "look" | "read" | "lock" | "hide"; target: string; doc?: string; lock?: string; hide?: string; style?: string; fov: number; eye: { x: number; y: number; z: number } } | null;
+  monster?: { state: string; area: string; x: number; z: number; facing: number; clip: string; threat: number; suspects: string | null; difficulty: string };
+  inhabitants?: { id: string; form: string; stage: number; transform: number; area: Area; x: number; z: number; clip: string; following: boolean }[];
+  caught?: number | null;
   npcs: { id: string; x: number; z: number; clip: string; area: Area }[];
   rooms: {
     carried: string | null; invited: string | null;
@@ -30,13 +33,14 @@ export interface MansionSnapshot {
     aquarium: { dirt: number }; music: { radio: boolean };
     greenhouse: { tomato: number; carrot: number; basket: number; pots: number[] };
     kitchen: { plate: string; garden: number };
-    puzzle: { read: string[]; clues: string[]; opened: string[]; bigKey: boolean; escaped: boolean };
+    puzzle: { read: string[]; clues: string[]; opened: string[]; bigKey: boolean; escaped: boolean; vinesCleared?: boolean; stairsOpen?: boolean };
   };
 }
 interface MansionSeam {
   snapshot(): MansionSnapshot;
   place?(area: Area, x: number, z: number): void;
   step?(seconds: number): void;
+  monster?(command: "wake" | "rest" | { area: string; x: number; z: number }): void;
 }
 declare global { interface Window { __mansion: MansionSeam } }
 
@@ -67,8 +71,9 @@ export async function precondition(page: Page, label: string, predicate: (state:
     message: `HARNESS_PRECONDITION_FAILED: ${label}`, timeout, intervals: [25, 50, 100],
   }).toBe(true);
 }
-export async function boot(page: Page) {
-  await page.goto("/?test=1");
+/** The monster is off unless a spec asks for it, so it never interferes with specs about other things. */
+export async function boot(page: Page, monster: "off" | "gentle" | "normal" = "off") {
+  await page.goto(`/?test=1&monster=${monster}`);
   await expect.poll(() => page.evaluate(() => typeof window.__mansion?.snapshot), {
     message: "HARNESS_PRECONDITION_FAILED: the read-only simulation seam is ready",
   }).toBe("function");
