@@ -119,3 +119,31 @@ The user's plan was accepted as the base (see `SPEC.md`). These points were adde
 - **Target choice:** in the hallway an implicit target may be up to 8 m away (not the whole 30 m hallway), and an object whose
   kind equals the typed noun beats one that merely lists it as a synonym ("note" picks the note, not the notebook).
 - **Still no save across reloads.** A full run takes a few minutes; sessionStorage save is a candidate after the play-test.
+
+## 2026-12-27 - Cursed inhabitants and survival horror (plan review, phase 1)
+The user's "Cursed Inhabitants and Survival Horror Adventure" plan was accepted as the direction, with phase 1 built now and
+phases 2-3 kept as design in `SPEC.md`. Changes made while reviewing it:
+- **The dog is the gardener's dog, not the cursed gardener.** The gardener is a scarecrow in the greenhouse. Restoring a dog
+  into a man would delete the companion and the dog room's eight discoveries. The dog is still central: bringing it (`come`) is
+  part of his restoration, so his rescue needs an object (yellow flower), a place (greenhouse) and a relationship (his dog).
+- **The hungry ghost haunts the kitchen, not the sitting room.** She reacts to cooking where she used to cook, and serving there
+  reuses the existing chain. The **sitting room becomes the safe room**: the two existing NPCs are the cursed adults' children
+  (Hana and Ken), who wrote the clue notes and hid there. It gives classrooms a place to read without fear and a respawn point,
+  and keeps the sitting-room verbs.
+- **No separate entrance hall in phase 1.** The hallway around the front door is the entrance (coat closet hiding place).
+  The front door seals; the old big-key escape ending is replaced by the chapter end at the stair gate.
+- **Phase 1 goal = open the stair gate.** Vines (needs the restored gardener) + stairs key (from the restored chef). The old
+  dial-lock chain now ends in Ken's letter (the soup clue) in the safe. Every old puzzle keeps a purpose.
+- **Ingredient choice is real.** A corn plant was added, because Japanese children know corn soup: the letter must be read to
+  make tomato-and-carrot soup. The tomato plant is withered until the gardener is restored (gardener -> chef dependency).
+- **Flower choice is real.** The pots always bloom red, blue, yellow; colour adjectives parse ("pick the yellow flower").
+- **One slow monster from a cellar door, never placed near the player.** Gentle default (slower than walking), settings
+  off/gentle/normal for teachers. It wakes when the storage key is taken (or after 4 minutes) so the first minutes teach controls.
+  Caught = wake in the safe room with everything kept. Rejected: losing items or progress, timers, many enemies.
+- **Typing in danger slows the monster, with a budget** (and reading counts as typing), so slow typists are not punished and
+  it cannot be exploited forever.
+- **Hiding is first person on the live scene with a 2D obstruction overlay** (slats, gap, desk underside, lid slit, curtain,
+  leaves) drawn by the UI over the WebGL view. Rejected: 3D obstruction meshes (extra draw calls, clipping at the near plane).
+- **Warnings never rely on sound:** a threat indicator, a vignette, the dog growling, Japanese lines.
+- **Rejected for now:** time-slowing everywhere, a monster that can enter the safe room, losing an ally, and building the
+  first floor or basement before the ground-floor loop has been played by students.

@@ -19,21 +19,27 @@ export interface DocumentDef {
 
 export const DOCUMENTS: Readonly<Record<string, DocumentDef>> = {
   'door-sign': { id: 'door-sign', title: 'げんかんの はり<ruby>紙<rt>がみ</rt></ruby>', style: 'sign', area: 'hallway',
-    lines: ['The door is locked.', 'You need the big key.', 'Find the notes in this house.', 'Look and read!'] },
+    lines: ['Help us!', 'A monster lives in this house.', 'It changed our family.', 'Find the notes. Look and read.'] },
   'study-note': { id: 'study-note', title: '<ruby>勉強<rt>べんきょう</rt></ruby>の<ruby>部屋<rt>へや</rt></ruby>の メモ', style: 'note', area: 'study',
     lines: ['The key is on the shelf in the storage room.', 'The wooden box is very strong.'] },
   'old-book': { id: 'old-book', title: 'ふるい <ruby>本<rt>ほん</rt></ruby>', style: 'book', area: 'study',
-    lines: ['This is an old house.', 'At night, something walks in the hall.', 'Listen. Be quiet.', 'Do not run in the dark.'] },
+    lines: ['This is an old house.', 'At night, something walks in the hall.', 'Listen. Be quiet.', 'When it comes, hide!', 'It cannot go into the sitting room.'] },
   'fish-note': { id: 'fish-note', title: 'クローゼットの メモ', style: 'note', area: 'hallway',
     lines: ['There are three numbers behind the fish.', 'But the glass is very dirty.'] },
   'clock-note': { id: 'clock-note', title: 'たからばこの メモ', style: 'note', area: 'music',
     lines: ['Three numbers open the safe.', 'The first number: Look at the big clock. What time is it?',
       'The second number: How many red books are in the study?', 'The third number: How many chairs are in the sitting room?'] },
+  // The cursed inhabitants' children wrote these. Each says what their parent loved; the student acts on it.
+  diary: { id: 'diary', title: 'ハナの <ruby>日記<rt>にっき</rt></ruby>', style: 'book', area: 'dog',
+    lines: ['My father is a gardener.', 'He goes to the greenhouse every morning.', 'Our dog goes with him.', 'My father loves flowers.', 'His favorite flowers are yellow.', '- Hana'] },
+  'soup-letter': { id: 'soup-letter', title: 'ケンの <ruby>手紙<rt>てがみ</rt></ruby>', style: 'note', area: 'dog',
+    lines: ['My mother is a cook.', 'She makes tomato soup for me.', 'She puts tomatoes and carrots in it.', 'I love her soup!', '- Ken'] },
 };
 
 /** Which object holds which document. */
 export const READABLE: Readonly<Record<string, string>> = {
   'door-sign': 'door-sign', 'study-note': 'study-note', bookshelf: 'old-book', 'closet-note': 'fish-note', 'chest-note': 'clock-note',
+  diary: 'diary', 'safe-letter': 'soup-letter',
 };
 export const READABLE_KINDS: readonly string[] = [...new Set(OBJECTS.filter(o => READABLE[o.id]).map(o => o.kind))];
 
@@ -50,6 +56,14 @@ export const GLOSSARY: Readonly<Record<string, string>> = {
   open: 'あける', safe: 'きんこ', first: '1ばんめの', second: '2ばんめの', third: '3ばんめの', clock: 'とけい', what: 'なに', time: '<ruby>時間<rt>じかん</rt></ruby>',
   how: 'どのくらい（how many：いくつ）', many: 'たくさんの', red: 'あかい', books: '<ruby>本<rt>ほん</rt></ruby>（いくつか）',
   study: 'べんきょうする（the study：<ruby>勉強<rt>べんきょう</rt></ruby>の<ruby>部屋<rt>へや</rt></ruby>）', chairs: 'いす（いくつか）', sitting: 'すわっている（sitting room：おしゃべりのへや）',
+  help: 'たすける', us: 'わたしたちを', monster: 'かいぶつ', lives: 'すんでいる', changed: 'かえた', our: 'わたしたちの', family: 'かぞく',
+  when: '〜とき', comes: 'くる', hide: 'かくれる', cannot: '〜できない', go: 'いく', into: '〜の <ruby>中<rt>なか</rt></ruby>へ',
+  my: 'わたしの', father: 'おとうさん', gardener: 'にわし（<ruby>植物<rt>しょくぶつ</rt></ruby>の せわを する <ruby>人<rt>ひと</rt></ruby>）', he: 'かれ（おとこの <ruby>人<rt>ひと</rt></ruby>）',
+  goes: 'いく', greenhouse: 'おんしつ', every: 'まい〜', morning: 'あさ', dog: 'いぬ', with: '〜と いっしょに', him: 'かれを／かれと',
+  loves: 'だいすき', flowers: '<ruby>花<rt>はな</rt></ruby>（いくつか）', his: 'かれの', favorite: 'いちばん すきな', yellow: 'きいろい',
+  mother: 'おかあさん', cook: 'りょうりする <ruby>人<rt>ひと</rt></ruby>／りょうりする', she: 'かのじょ（おんなの <ruby>人<rt>ひと</rt></ruby>）', makes: 'つくる',
+  tomato: 'トマト', soup: 'スープ', for: '〜の ために', me: 'わたしに', puts: 'いれる', tomatoes: 'トマト（いくつか）', carrots: 'にんじん（いくつか）',
+  i: 'わたし', love: 'だいすき', her: 'かのじょの', hana: 'ハナ（なまえ）', ken: 'ケン（なまえ）',
 };
 /** Words and the text between them, for drawing a document with tappable words. */
 export function tokens(line: string): { text: string; word?: string }[] {
@@ -86,7 +100,12 @@ export const VIEWS: Readonly<Record<string, ViewDef>> = {
   chest: { stand: { x: 18.3, z: 3.5 }, focus: { x: 18.95, y: .33, z: 3.5 }, fov: 46 },
   'chest-note': { stand: { x: 18.3, z: 3.5 }, focus: { x: 19, y: .45, z: 3.5 }, fov: 46 },
   safe: { stand: { x: 5.5, z: -8.2 }, focus: { x: 5.5, y: .45, z: -9.3 }, fov: 50 },
-  'big-key': { stand: { x: 5.5, z: -8.2 }, focus: { x: 5.5, y: .42, z: -9.45 }, fov: 50 },
+  'safe-letter': { stand: { x: 5.5, z: -8.2 }, focus: { x: 5.5, y: .42, z: -9.45 }, fov: 46 },
+  diary: { stand: { x: 8.9, z: -8.95 }, focus: { x: 8.9, y: .8, z: -9.72 }, fov: 44 },
+  scarecrow: { stand: { x: -8.45, z: 4.75 }, focus: { x: -7.4, y: 1.35, z: 5.3 }, fov: 48 },
+  'stair-gate': { stand: { x: 21.5, z: -1.4 }, focus: { x: 21.5, y: 1.1, z: -3 }, fov: 62 },
+  vines: { stand: { x: 21.5, z: -1.4 }, focus: { x: 21.5, y: 1.0, z: -2.8 }, fov: 62 },
+  'cellar-door': { stand: { x: 12, z: -1.5 }, focus: { x: 12, y: 1.0, z: -2.95 }, fov: 58 },
   'front-door': { stand: { x: -4, z: -1.5 }, focus: { x: -4, y: 1.1, z: -2.95 }, fov: 64 },
   'door-sign': { stand: { x: -3.68, z: -1.6 }, focus: { x: -3.68, y: 1.3, z: -2.86 }, fov: 46 },
   'study-note': { stand: { x: -9.6, z: -8.55 }, focus: { x: -9.5, y: 1.26, z: -9.92 }, fov: 44 },

@@ -8,6 +8,8 @@ export interface WorldObject {
   solid?: boolean;
   /** Direction a seat faces (radians, 0 = toward the camera). */
   facing?: number;
+  /** A colour adjective that names this one among others of its kind ("pick the yellow flower"). */
+  color?: string;
 }
 export const PHYSICS = {
   tick: 1 / 60, speed: 2.5, radius: .22, gravity: 9.8,
@@ -18,16 +20,21 @@ export const PHYSICS = {
 } as const;
 
 /** The hallway runs along X. Rooms sit north (z < -3) or south (z > 0) of it, each joined by one doorway at its centre x. */
-export const HALL = { minX: -11.5, maxX: 19.5, minZ: -3, maxZ: 0 } as const;
+export const HALL = { minX: -11.5, maxX: 23.5, minZ: -3, maxZ: 0 } as const;
+/** The main staircase (phase 2 leads upstairs): a gated opening in the hallway's north wall, east of the storage room. */
+export const STAIRS = { x: 21.5, width: 2.4 } as const;
+/** The cellar door in the hallway's north wall, between the dog room and the storage room. The monster sleeps below. */
+export const CELLAR = { x: 12, width: 1.1 } as const;
 /** The way out: a double door in the hallway's north wall, between the study and the sitting room. */
 export const FRONT_DOOR = { x: -4, width: 1.4 } as const;
 const ROOM_SIZE = 7;
 const DOOR_HALF = .85;
-export interface RoomDef { name: string; x: number; z: number; width: number; depth: number; color: number; side?: 'north' | 'south' }
+/** floor: 0 ground, 1 upstairs, -1 basement. Phase 1 builds the ground floor only. */
+export interface RoomDef { name: string; x: number; z: number; width: number; depth: number; color: number; side?: 'north' | 'south'; floor: number }
 const room = (name: string, x: number, side: 'north' | 'south', color: number): RoomDef =>
-  ({ name, x, z: side === 'north' ? HALL.minZ - ROOM_SIZE / 2 : HALL.maxZ + ROOM_SIZE / 2, width: ROOM_SIZE, depth: ROOM_SIZE, color, side });
+  ({ name, x, z: side === 'north' ? HALL.minZ - ROOM_SIZE / 2 : HALL.maxZ + ROOM_SIZE / 2, width: ROOM_SIZE, depth: ROOM_SIZE, color, side, floor: 0 });
 export const ROOMS: Record<Area, RoomDef> = {
-  hallway: { name: 'ろうか', x: (HALL.minX + HALL.maxX) / 2, z: (HALL.minZ + HALL.maxZ) / 2, width: HALL.maxX - HALL.minX, depth: HALL.maxZ - HALL.minZ, color: 0xeee2be },
+  hallway: { name: 'ろうか', x: (HALL.minX + HALL.maxX) / 2, z: (HALL.minZ + HALL.maxZ) / 2, width: HALL.maxX - HALL.minX, depth: HALL.maxZ - HALL.minZ, color: 0xeee2be, floor: 0 },
   study: room('<ruby>勉強<rt>べんきょう</rt></ruby>の<ruby>部屋<rt>へや</rt></ruby>', -8, 'north', 0xe6dccb),
   sitting: room('おしゃべりのへや', 0, 'north', 0xdce9d1),
   dog: room('いぬのへや', 8, 'north', 0xe8d7be),
@@ -62,7 +69,6 @@ export const OBJECTS: readonly WorldObject[] = [
   object('ball', 'ball', 'dog', 6, -7.5, .3, .3, .3, ['plaything']),
   object('rug', 'rug', 'dog', 7.8, -8.6, 2, 1, .02, []),
   object('safe', 'safe', 'dog', 5.5, -9.55, .7, .6, .8, [], { names: ['box', 'lock', 'number'] }),
-  object('big-key', 'key', 'dog', 5.5, -9.5, .26, .1, .45, [], { solid: false }),
   object('box', 'box', 'storage', 14.4, -5.4, .9, .9, .9, ['movable', 'climbable', 'liftable']),
   object('platform', 'platform', 'storage', 17.2, -7.8, 1.8, 1.8, 1.8, ['climbable']),
   object('key', 'key', 'storage', 17, -7.35, .15, .3, 1.95, ['collectible']),
@@ -117,6 +123,28 @@ export const OBJECTS: readonly WorldObject[] = [
   object('bread', 'bread', 'kitchen', .85, 3.6, .4, .3, .85, [], { solid: false }),
   object('chair-kitchen', 'chair', 'kitchen', 2.45, 3.6, .55, .55, .48, ['sittable'], { facing: -Math.PI / 2 }),
   object('chair-kitchen-2', 'chair', 'kitchen', .15, 3.6, .55, .55, .48, ['sittable'], { facing: Math.PI / 2 }),
+  // Survival horror, phase 1 (see SPEC.md "Cursed inhabitants"). Hiding places carry 'hideable'; src/data/hiding.ts says how.
+  object('coat-closet', 'closet', 'hallway', -10.6, -2.72, .95, .5, 2, ['hideable'], { names: ['wardrobe', 'cupboard'] }),
+  object('cellar-door', 'cellar', 'hallway', CELLAR.x, -2.94, CELLAR.width, .12, 2, [], { names: ['door', 'basement'] }),
+  object('stair-gate', 'gate', 'hallway', STAIRS.x, -2.94, STAIRS.width, .15, 2, [], { names: ['door', 'stairs', 'lock'] }),
+  object('vines', 'vine', 'hallway', STAIRS.x, -2.78, STAIRS.width, .3, 1.9, [], { solid: false, names: ['plant', 'leaf'] }),
+  object('curtain', 'curtain', 'sitting', 2.75, -9.8, 1.3, .2, 1.8, ['hideable'], { names: ['window'] }),
+  object('cupboard', 'cupboard', 'dog', 10.6, -9.62, 1, .62, 1.7, ['hideable'], { names: ['closet'] }),
+  object('dog-shelf', 'shelf', 'dog', 8.9, -9.75, .9, .4, .75, []),
+  object('diary', 'diary', 'dog', 8.9, -9.72, .3, .22, .78, [], { solid: false, names: ['book', 'note'] }),
+  object('storage-chest', 'chest', 'storage', 13.25, -9.6, 1.1, .62, .62, ['hideable'], { names: ['box'] }),
+  object('bush', 'bush', 'greenhouse', -6, .75, 1.4, .9, 1.4, ['hideable'], { names: ['plant', 'leaf'] }),
+  object('corn', 'corn', 'greenhouse', -10.7, .7, .8, .7, 1.7, [], { names: ['plant', 'vegetable'] }),
+  object('scarecrow', 'scarecrow', 'greenhouse', -7.4, 5.3, .6, .45, 1.75, ['talkable'], { names: ['person', 'man'] }),
+  // Flowers bloom in the three pots on the potting table (pot index 0, 1, 2 from the far end); see POT_COLORS.
+  object('flower-0', 'flower', 'greenhouse', -5.4, 2.3, .3, .3, 1.25, [], { solid: false, color: 'red' }),
+  object('flower-1', 'flower', 'greenhouse', -5.4, 3, .3, .3, 1.25, [], { solid: false, color: 'blue' }),
+  object('flower-2', 'flower', 'greenhouse', -5.4, 3.7, .3, .3, 1.25, [], { solid: false, color: 'yellow' }),
+  object('pantry', 'pantry', 'kitchen', 3.1, .75, .7, 1.1, 1.95, ['hideable'], { names: ['cupboard', 'closet'] }),
+  object('ghost', 'ghost', 'kitchen', -1.2, 1.6, .5, .5, 1.6, ['talkable'], { solid: false, names: ['person', 'woman'] }),
+  object('locker', 'locker', 'aquarium', 4.95, .75, .6, .7, 1.9, ['hideable'], { names: ['cabinet', 'cupboard'] }),
+  object('music-closet', 'closet', 'music', 17.6, .35, 1.1, .5, 1.95, ['hideable'], { names: ['wardrobe', 'cupboard'] }),
+  object('safe-letter', 'letter', 'dog', 5.5, -9.5, .26, .18, .42, [], { solid: false, names: ['note'] }),
 ];
 export const NORMAL: Record<Area, readonly string[]> = {
   hallway: [], sitting: ['talk', 'join', 'sit', 'listen'],
@@ -151,7 +179,7 @@ export function insideFloor(x: number, z: number, radius = 0): boolean {
   return false;
 }
 /** English shown on noun labels, where the kind id is not the plain word. */
-const LABELS: Record<string, string> = { 'mixing-bowl': 'bowl', fishfood: 'fish food', can: 'watering can', board: 'cutting board', pencil: 'colored pencils', frontdoor: 'front door' };
+const LABELS: Record<string, string> = { 'mixing-bowl': 'bowl', fishfood: 'fish food', can: 'watering can', board: 'cutting board', pencil: 'colored pencils', frontdoor: 'front door', cellar: 'cellar door', gate: 'gate', vine: 'vines' };
 export const nounLabel = (kind: string): string => LABELS[kind] ?? kind;
 /** Japanese for kinds that are not nouns of their own. */
-export const LABELS_JA: Readonly<Record<string, string>> = { frontdoor: 'げんかんのドア' };
+export const LABELS_JA: Readonly<Record<string, string>> = { frontdoor: 'げんかんのドア', cellar: 'ちかしつの ドア' };
