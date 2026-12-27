@@ -4,12 +4,9 @@ import { AQUARIUM_DIGITS, BOOK_COLORS, CLOCK_HOUR, DOCUMENTS, GLOSSARY, LOCKS, R
 import { parseCommand } from '../language/parser';
 import { clearAt } from './collision';
 import { Mansion, type Snapshot } from './simulation';
+import { legacy, SPOTS } from './legacy';
 
-const starts: Record<Area, [number, number]> = {
-  hallway: [0, -1.4], sitting: [0, -5.1], dog: [8, -5.1], storage: [14.4, -4.25],
-  study: [-8, -5.1], greenhouse: [-8, 1.9], kitchen: [0, 1.9], aquarium: [8, 1.9], music: [16, 1.9],
-};
-const place = (sim: Mansion, area: Area, x?: number, z?: number) => sim.place(area, x ?? starts[area][0], z ?? starts[area][1]);
+const place = (sim: Mansion, area: Area, x?: number, z?: number) => sim.place(area, x ?? SPOTS[area][0], z ?? SPOTS[area][1]);
 function command(sim: Mansion, text: string): Snapshot {
   expect(sim.snapshot().timeline, `precondition: idle before ${text}`).toBeNull();
   sim.submit(text);
@@ -119,13 +116,13 @@ describe('first-person investigation', () => {
     expect(sim.snapshot().inspect).toBeNull();
   });
   it('a bare look is about something close; with nothing close it is a look around', () => {
-    const sim = new Mansion(); place(sim, 'hallway', 9, -1.4);
+    const sim = new Mansion(); place(sim, 'foyer', 0, 4.8);
     expect(command(sim, 'look').inspect).toBeNull();
-    place(sim, 'hallway', 4, -1.6);
+    place(sim, 'hall', -4, -2.5);
     expect(command(sim, 'look').inspect).toMatchObject({ target: 'clock' });
   });
   it('can look at a person or the dog from where the player stands', () => {
-    const sim = new Mansion(); place(sim, 'sitting', 0, -5.6);
+    const sim = new Mansion(); place(sim, 'sitting', ...legacy('sitting', 0, -5.6));
     expect(command(sim, 'look at the person').inspect?.mode).toBe('look');
   });
   it('the aquarium numbers are only noted once the glass is clean', () => {
@@ -174,15 +171,15 @@ describe('the clue chain, start to finish', () => {
   it('note, key, closet, aquarium, chest, clues, safe, soup letter', () => {
     const sim = new Mansion();
     sim.setDifficulty('off');
-    place(sim, 'hallway', -4, -1.4);
+    place(sim, 'foyer', 0, 6.3);
     let state = command(sim, 'open the front door');
     expect(state.lastResponseKind).toBe('refused');
     expect(state.rooms.puzzle.escaped).toBe(false);
-    expect(state.hidden.hallway).toEqual([]);
+    expect(state.hidden.gallery).toEqual([]);
     expect(command(sim, 'read the sign').inspect?.doc).toBe('door-sign');
     place(sim, 'study'); command(sim, 'read the note');
     solveKey(sim);
-    place(sim, 'hallway', 18.5, -1.4);
+    place(sim, 'gallery');
     expect(command(sim, 'read note').inspect).toBeNull();
     command(sim, 'open door');
     expect(sim.snapshot().lockedDoorOpen).toBe(true);
@@ -200,12 +197,12 @@ describe('the clue chain, start to finish', () => {
     expect(state.inspect).toMatchObject({ mode: 'read', target: 'safe-letter', doc: 'soup-letter' });
     expect(state.rooms.puzzle.bigKey).toBe(false);
     expect(state.key.held).toBe(true);
-    place(sim, 'hallway', -4, -1.4);
+    place(sim, 'foyer', 0, 6.3);
     sim.drainEvents();
     state = command(sim, 'open door');
     expect(state.rooms.puzzle.escaped).toBe(false);
     expect(sim.drainEvents().some(e => e.type === 'effect' && e.effect === 'chapter-end')).toBe(false);
-    expect(state.hidden.hallway).toEqual(['open']);
+    expect(state.hidden.gallery).toEqual(['open']);
     expect(state.rooms.puzzle.read).toEqual(['door-sign', 'study-note', 'fish-note', 'clock-note', 'soup-letter']);
     expect(state.rooms.puzzle.clues).toEqual(['aquarium-numbers']);
   });
@@ -225,10 +222,10 @@ describe('the clue chain, start to finish', () => {
     expect(state.rooms.puzzle.opened).toEqual([]);
     expect(state.rooms.puzzle.read).toEqual(['diary']);
   });
-  it('"open door" by the closet still means the closet, not the far front door', () => {
-    const sim = new Mansion(); place(sim, 'hallway', 18.5, -1.4);
+  it('"open door" by the closet still means the closet', () => {
+    const sim = new Mansion(); place(sim, 'gallery');
     const state = command(sim, 'open door');
-    expect(state.player.x).toBeGreaterThan(17);
+    expect(state.player.x).toBeGreaterThan(11);
     expect(state.lastRemark).toContain('カギ');
   });
 });

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { HIDDEN, insideFloor, NORMAL, PHYSICS, ROOMS, type Area } from '../data/world';
+import { AREAS, CONNECTIONS, HIDDEN, insideFloor, NORMAL, PHYSICS, type Area } from '../data/world';
 import { clearAt } from './collision';
 import { Mansion, type Snapshot } from './simulation';
+import { SPOTS, walkTo as walk } from './legacy';
 
 const NEW_ROOMS = ['study', 'aquarium', 'greenhouse', 'music', 'kitchen'] as const;
 type NewRoom = typeof NEW_ROOMS[number];
-const inside = (area: Area): [number, number] => [ROOMS[area].x, ROOMS[area].side === 'south' ? 1.9 : -5.1];
-const place = (sim: Mansion, area: Area) => area === 'hallway' ? sim.place('hallway', 4, -1.4) : sim.place(area, ...inside(area));
+const place = (sim: Mansion, area: Area) => sim.place(area, ...SPOTS[area]);
 function command(sim: Mansion, text: string, seconds = 9): Snapshot {
   expect(sim.snapshot().timeline, `precondition: idle before ${text}`).toBeNull();
   sim.submit(text);
@@ -15,36 +15,26 @@ function command(sim: Mansion, text: string, seconds = 9): Snapshot {
   expect(state.timeline, `${text} must finish`).toBeNull();
   return state;
 }
-function walkAxis(sim: Mansion, axis: 'x' | 'z', target: number) {
-  const direction = Math.sign(target - sim.snapshot().player[axis]);
-  if (!direction) return;
-  sim.move(axis === 'x' ? direction : 0, axis === 'z' ? direction : 0);
-  for (let i = 0; i < 1500 && direction * (sim.snapshot().player[axis] - target) < -.015; i++) sim.step(PHYSICS.tick);
-  sim.move(0, 0);
-  expect(Math.abs(sim.snapshot().player[axis] - target), `walk to ${axis}=${target}: ${JSON.stringify(sim.snapshot().player)}`).toBeLessThan(.065);
-}
-/** Walk out of the current room, along the hallway, and into another room through its door. */
+/** Walk through the mansion's doorways into another room. */
 function walkTo(sim: Mansion, area: Area) {
-  const from = sim.snapshot().area;
-  if (from !== 'hallway') {
-    walkAxis(sim, 'x', ROOMS[from].x);
-    walkAxis(sim, 'z', -1.4);
-  }
-  expect(sim.snapshot().area).toBe('hallway');
-  if (area === 'hallway') return;
-  walkAxis(sim, 'x', ROOMS[area].x);
-  walkAxis(sim, 'z', inside(area)[1]);
+  walk(sim, area);
   expect(sim.snapshot().area).toBe(area);
 }
 
 describe('mansion layout', () => {
-  it('reaches every room through its doorway from the hallway, safely', () => {
-    const sim = new Mansion(); place(sim, 'hallway');
-    for (const area of [...NEW_ROOMS, 'sitting', 'dog', 'storage'] as Area[]) {
+  it('reaches every room from the front door through real doorways, safely', () => {
+    const sim = new Mansion();
+    for (const area of [...NEW_ROOMS, 'sitting', 'dog', 'storage', 'service', 'gallery', 'hall', 'foyer'] as Area[]) {
       walkTo(sim, area);
       const p = sim.snapshot().player;
       expect(insideFloor(p.x, p.z, PHYSICS.radius)).toBe(true);
       expect(clearAt(p.x, p.z, 0, sim.objects())).toBe(true);
+    }
+  });
+  it('connects every room, with more than one way into the main rooms (loops, not a corridor)', () => {
+    for (const area of AREAS) expect(CONNECTIONS.some(k => k.a === area || k.b === area), area).toBe(true);
+    for (const area of ['hall', 'study', 'dog', 'service', 'aquarium', 'music', 'kitchen', 'greenhouse'] as Area[]) {
+      expect(CONNECTIONS.filter(k => k.a === area || k.b === area).length, area).toBeGreaterThanOrEqual(2);
     }
   });
   it('keeps hidden totals out of the normal denominators', () => {
@@ -57,11 +47,11 @@ describe('mansion layout', () => {
     expect(counters.music.total).toBe(5);
     expect(counters.kitchen.total).toBe(6);
   });
-  it('opens the door of a south room as the player approaches', () => {
-    const sim = new Mansion(); sim.place('hallway', 8, -1.2);
+  it('opens a door as the player approaches', () => {
+    const sim = new Mansion(); sim.place('hall', -4.6, -5);
     sim.step(1);
-    expect(sim.snapshot().doors.aquarium).toBeGreaterThan(.9);
-    expect(sim.snapshot().doors.dog).toBeLessThan(.1);
+    expect(sim.snapshot().doors['hall-study']).toBeGreaterThan(.9);
+    expect(sim.snapshot().doors['dog-service']).toBeLessThan(.1);
   });
 });
 
@@ -218,8 +208,8 @@ describe('cross-room hidden discoveries', () => {
     expect(visit.hidden.music).toEqual(['invite']);
     command(sim, 'turn on radio');
     expect(sim.snapshot().npcs.find(n => n.id === guest.id)!.clip).toBe('dance');
-    walkTo(sim, 'hallway');
-    sim.step(20);
+    walkTo(sim, 'hall');
+    sim.step(25);
     const home = sim.snapshot();
     expect(home.rooms.invited).toBeNull();
     expect(home.npcs.every(n => n.area === 'sitting')).toBe(true);
@@ -227,7 +217,7 @@ describe('cross-room hidden discoveries', () => {
     expect(command(sim, 'join').discoveries.sitting).toContain('join');
   });
   it('lets the dog watch the fish', () => {
-    const sim = new Mansion(); sim.place('dog', 8, -5.1);
+    const sim = new Mansion(); place(sim, 'dog');
     command(sim, 'come dog');
     walkTo(sim, 'aquarium');
     sim.step(4);

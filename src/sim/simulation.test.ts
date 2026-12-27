@@ -4,14 +4,11 @@ import { HIDDEN, insideFloor, NORMAL, OBJECTS, PHYSICS, ROOMS, type Area } from 
 import { clearAt, distance } from './collision';
 import { GENERIC_LINES, TEXT } from '../data/remarks';
 import { Mansion, type Snapshot } from './simulation';
+import { legacy, SPOTS, walkTo } from './legacy';
 
 const tick = PHYSICS.tick;
-const areas: Area[] = ['hallway', 'sitting', 'dog', 'storage'];
-const starts: Record<Area, [number, number]> = {
-  hallway: [18.5, -1.4], sitting: [0, -5.1], dog: [8, -5.1], storage: [14.4, -4.25],
-  study: [-8, -5.1], greenhouse: [-8, 1.9], kitchen: [0, 1.9], aquarium: [8, 1.9], music: [16, 1.9],
-};
-const place = (sim: Mansion, area: Area) => sim.place(area, ...starts[area]);
+const areas: Area[] = ['hall', 'gallery', 'sitting', 'dog', 'storage'];
+const place = (sim: Mansion, area: Area) => sim.place(area, ...SPOTS[area]);
 function command(sim: Mansion, text: string): Snapshot {
   expect(sim.snapshot().timeline, `precondition: idle before ${text}`).toBeNull();
   sim.submit(text);
@@ -38,16 +35,9 @@ function walkAxis(sim: Mansion, axis: 'x' | 'z', target: number, observe?: Obser
   sim.move(0, 0);
   expect(Math.abs(sim.snapshot().player[axis] - target), `player can walk to ${axis}=${target}; state=${JSON.stringify(sim.snapshot())}`).toBeLessThan(.065);
 }
-function enter(sim: Mansion, area: Exclude<Area, 'hallway'>, observe?: Observe) {
-  walkAxis(sim, 'x', ROOMS[area].x, observe);
-  walkAxis(sim, 'z', ROOMS[area].side === 'south' ? 1.9 : -5.1, observe);
+function enter(sim: Mansion, area: Area, observe?: Observe) {
+  walkTo(sim, area, observe);
   expect(sim.snapshot().area).toBe(area);
-}
-function leave(sim: Mansion, center: number, observe?: Observe) {
-  walkAxis(sim, 'z', sim.snapshot().player.z > 0 ? 1.1 : -4.1, observe);
-  walkAxis(sim, 'x', center, observe);
-  walkAxis(sim, 'z', -1.4, observe);
-  expect(sim.snapshot().area).toBe('hallway');
 }
 function boxAction(sim: Mansion, axis: 'x' | 'z', direction: 1 | -1, verb: 'push' | 'pull' = 'push') {
   const box = sim.snapshot().box;
@@ -59,8 +49,8 @@ function closeBox(sim: Mansion) {
   for (let i = 0; i < 4; i++) boxAction(sim, 'x', 1);
   for (let i = 0; i < 2; i++) boxAction(sim, 'z', -1);
   const box = sim.snapshot().box;
-  expect(box.x).toBeCloseTo(16.8, 5);
-  expect(box.z).toBeLessThan(-6.4);
+  expect(box.x).toBeCloseTo(-8.7, 5);
+  expect(box.z).toBeLessThan(-19.4);
   sim.place('storage', box.x, box.z + .73);
   const top = command(sim, 'climb box');
   expect(top.player.y).toBeCloseTo(PHYSICS.boxSize, 5);
@@ -84,12 +74,12 @@ function assertSafe(sim: Mansion, label: string) {
 describe('headless fixed-step world and discovery pipeline', () => {
   it('uses the same fixed 60 Hz movement for chunked and individual steps', () => {
     const a = new Mansion(), b = new Mansion();
-    expect(a.snapshot().player).toMatchObject({ x: -4, z: -1.8, facing: 0 });
+    expect(a.snapshot().player).toMatchObject({ x: 0, z: 6.3, facing: Math.PI });
     a.move(1, 0); b.move(1, 0);
     a.step(1);
     for (let i = 0; i < 60; i++) b.step(tick);
     expect(a.snapshot()).toEqual(b.snapshot());
-    expect(a.snapshot().player.x).toBeCloseTo(-4 + PHYSICS.speed, 6);
+    expect(a.snapshot().player.x).toBeCloseTo(PHYSICS.speed, 6);
     expect(a.drainEvents()).toContainEqual({ type: 'effect', effect: 'seal', target: 'front-door' });
     expect(Object.values(NORMAL).flat()).toHaveLength(37);
   });
@@ -185,23 +175,19 @@ describe('headless fixed-step world and discovery pipeline', () => {
 });
 
 describe('dog follows continuous paths and stays out of the way', () => {
-  it('walks through every door in both directions without a speed jump or trapping the player', () => {
+  it('walks through doorways in a loop of rooms without a speed jump or trapping the player', () => {
     const sim = new Mansion(); place(sim, 'dog'); command(sim, 'come dog');
     const visited = new Set<Area>(['dog']);
     const observe: Observe = (previous, current) => {
       expect(distance(previous.dog, current.dog), 'dog movement is bounded on every 60 Hz step').toBeLessThanOrEqual(PHYSICS.dogSpeed * tick + 1e-7);
       visited.add(current.dog.area);
     };
-    leave(sim, 8, observe);
-    expect(sim.snapshot().dog.area).toBe('hallway');
-    for (const area of ['sitting', 'storage', 'dog'] as const) {
+    for (const area of ['study', 'sitting', 'hall', 'service', 'storage', 'dog'] as const) {
       enter(sim, area, observe);
-      advance(sim, 2, observe);
-      expect(sim.snapshot().dog.area).toBe(area);
-      leave(sim, { sitting: 0, storage: 16, dog: 8 }[area], observe);
-      expect(sim.snapshot().dog.area).toBe('hallway');
+      advance(sim, 3, observe);
+      expect(sim.snapshot().dog.area, `the dog followed into the ${area}`).toBe(area);
     }
-    expect([...visited].sort()).toEqual([...areas].sort());
+    expect([...visited].sort()).toEqual(['dog', 'hall', 'service', 'sitting', 'storage', 'study']);
     expect(sim.snapshot().dog.following).toBe(true);
     assertSafe(sim, 'all doorway routes stay clear');
   });
@@ -210,24 +196,25 @@ describe('dog follows continuous paths and stays out of the way', () => {
     const sim = new Mansion(); place(sim, 'dog');
     command(sim, 'come dog'); command(sim, 'stay dog');
     const waiting = sim.snapshot().dog;
-    leave(sim, 8); sim.step(12);
+    enter(sim, 'service'); sim.step(12);
     expect(sim.snapshot().dog).toMatchObject({ x: waiting.x, z: waiting.z, area: 'dog', following: false, mode: 'stay' });
-    enter(sim, 'dog'); command(sim, 'come dog'); leave(sim, 8);
+    enter(sim, 'dog'); command(sim, 'come dog'); enter(sim, 'service'); advance(sim, 3);
     expect(sim.snapshot().dog.following).toBe(true);
-    expect(sim.snapshot().dog.area).toBe('hallway');
-    const idleDog = new Mansion(); place(idleDog, 'dog'); leave(idleDog, 8); idleDog.step(30);
+    expect(sim.snapshot().dog.area).toBe('service');
+    const idleDog = new Mansion(); place(idleDog, 'dog'); enter(idleDog, 'service'); idleDog.step(30);
     expect(idleDog.snapshot().dog.area).toBe('dog');
     expect(idleDog.snapshot().dog.following).toBe(false);
   });
 
   it('lets the player walk directly into and past a waiting dog in a doorway', () => {
     const sim = new Mansion(); place(sim, 'dog'); command(sim, 'come dog');
-    walkAxis(sim, 'z', -1.6);
-    expect(sim.snapshot().dog.area).toBe('hallway');
+    walkTo(sim, { x: -3.4, z: -12.5 });
+    for (let i = 0; i < 240 && sim.snapshot().dog.x < -5.6; i++) advance(sim, tick);
     command(sim, 'stay dog');
     const dog = sim.snapshot().dog;
-    sim.place('hallway', dog.x, dog.z + .6);
-    walkAxis(sim, 'z', -4.5);
+    expect(Math.abs(dog.x - -5.5), 'precondition: the dog waits in the dog-room doorway').toBeLessThan(.9);
+    sim.place('service', Math.max(dog.x + .6, -5.2), -12.5);
+    walkAxis(sim, 'x', -7);
     expect(sim.snapshot().area).toBe('dog');
     assertSafe(sim, 'passing a dog in the doorway');
   });
@@ -265,7 +252,7 @@ describe('movable box and real height puzzle', () => {
     // The storage chest occupies the northwest corner. Use the two clear walls to the southwest.
     for (let i = 0; i < 4; i++) boxAction(sim, 'z', 1);
     const corner = sim.snapshot().box;
-    expect(corner.x).toBeLessThan(13.01); expect(corner.z).toBeGreaterThan(-3.5);
+    expect(corner.x).toBeLessThan(-12.49); expect(corner.z).toBeGreaterThan(-16.5);
     boxAction(sim, 'x', 1, 'pull');
     boxAction(sim, 'z', -1, 'pull');
     expect(sim.snapshot().box.x).toBeGreaterThan(corner.x + .5);
@@ -278,9 +265,10 @@ describe('movable box and real height puzzle', () => {
     for (let i = 0; i < 3; i++) boxAction(sim, 'x', 1);
     for (let i = 0; i < 3; i++) boxAction(sim, 'z', 1);
     const box = sim.snapshot().box;
-    expect(Math.abs(box.x - 16)).toBeLessThan(1.35);
-    expect(box.z).toBeLessThanOrEqual(-4.65 + 1e-7);
-    sim.place('storage', 16, -3.8); walkAxis(sim, 'z', -1.4);
+    expect(Math.abs(box.x - -9.5)).toBeLessThan(1.35);
+    expect(box.z).toBeLessThanOrEqual(-17.65 + 1e-7);
+    sim.place('storage', -9.5, -16.8); walkAxis(sim, 'z', -15.2);
+    expect(sim.snapshot().area).toBe('dog');
     place(sim, 'sitting'); sim.step(2); place(sim, 'storage');
     expect(sim.snapshot().box).toEqual(box);
   });
@@ -288,13 +276,13 @@ describe('movable box and real height puzzle', () => {
   it('climbs onto the box, walks on it, and falls naturally after leaving its edge', () => {
     const sim = new Mansion(); place(sim, 'storage'); command(sim, 'climb box');
     expect(sim.snapshot().player).toMatchObject({ y: PHYSICS.boxSize, grounded: true });
-    walkAxis(sim, 'x', 15.6); sim.step(1);
+    walkAxis(sim, 'x', -9.9); sim.step(1);
     expect(sim.snapshot().player).toMatchObject({ y: 0, grounded: true });
     assertSafe(sim, 'walking off the box');
   });
 
   it('a running physical jump can land on the box', () => {
-    const sim = new Mansion(); sim.place('storage', 14.4, -4.25);
+    const sim = new Mansion(); sim.place('storage', ...legacy('storage', 14.4, -4.25));
     sim.move(0, -1); sim.step(.08); sim.move(0, 0); sim.submit('jump');
     let landedOnBox = false;
     for (let i = 0; i < 180; i++) {
@@ -306,7 +294,7 @@ describe('movable box and real height puzzle', () => {
   });
 
   it('refuses floor climbing/reaching and cannot jump onto the high platform', () => {
-    const sim = new Mansion(); sim.place('storage', 17.2, -6.2);
+    const sim = new Mansion(); sim.place('storage', ...legacy('storage', 17.2, -6.2));
     expect(command(sim, 'climb platform').lastResponseKind).toBe('refused');
     expect(sim.snapshot().discoveries.storage).not.toContain('climb');
     sim.submit('get key'); sim.step(.5);
@@ -330,7 +318,7 @@ describe('movable box and real height puzzle', () => {
   });
 
   it('collects the key by climbing box then platform and opens the locked door only with it', () => {
-    const sim = new Mansion(); place(sim, 'hallway');
+    const sim = new Mansion(); place(sim, 'gallery');
     expect(command(sim, 'open door').lastResponseKind).toBe('refused');
     expect(sim.snapshot().lockedDoorOpen).toBe(false);
     closeBox(sim);
@@ -341,10 +329,10 @@ describe('movable box and real height puzzle', () => {
     expect(sim.snapshot().key.held).toBe(true);
     expect(sim.snapshot().hidden.storage).toEqual(['get']);
     expect(sim.snapshot().counters.storage).toEqual(before);
-    place(sim, 'hallway'); command(sim, 'open door');
+    place(sim, 'gallery'); command(sim, 'open door');
     expect(sim.snapshot().lockedDoorOpen).toBe(true);
-    expect(sim.snapshot().hidden.hallway).toEqual(['open']);
-    expect(sim.snapshot().counters.hallway).toEqual({ found: 0, total: 0 });
+    expect(sim.snapshot().hidden.gallery).toEqual(['open']);
+    expect(sim.snapshot().counters.gallery).toEqual({ found: 0, total: 0 });
   });
 
   it('also collects the key from the top edge of a close box without climbing the platform', () => {
@@ -371,7 +359,7 @@ describe('hidden discoveries and every recognised word', () => {
     command(sim, 'come dog');
     expect(sim.snapshot().hidden.dog).toEqual(HIDDEN.dog);
     expect(sim.snapshot().counters).toEqual(counters);
-    leave(sim, 8); enter(sim, 'sitting'); sim.step(2);
+    enter(sim, 'sitting'); sim.step(3);
     expect(sim.snapshot().dog.area).toBe('sitting');
     counters = sim.snapshot().counters; command(sim, 'play dog');
     expect(sim.snapshot().hidden.sitting).toEqual(HIDDEN.sitting);
@@ -380,8 +368,8 @@ describe('hidden discoveries and every recognised word', () => {
     counters = sim.snapshot().counters; command(sim, 'get key');
     expect(sim.snapshot().hidden.storage).toEqual(HIDDEN.storage);
     expect(sim.snapshot().counters).toEqual(counters);
-    place(sim, 'hallway'); counters = sim.snapshot().counters; command(sim, 'open door');
-    expect(sim.snapshot().hidden.hallway).toEqual(HIDDEN.hallway);
+    place(sim, 'gallery'); counters = sim.snapshot().counters; command(sim, 'open door');
+    expect(sim.snapshot().hidden.gallery).toEqual(HIDDEN.gallery);
     expect(sim.snapshot().counters).toEqual(counters);
     expect(Object.values(sim.snapshot().hidden).flat()).toHaveLength(4);
     expect(sim.drainEvents().filter(event => event.type === 'hidden')).toHaveLength(4);
@@ -390,8 +378,6 @@ describe('hidden discoveries and every recognised word', () => {
   for (const area of areas) {
     it.each(VERBS.map(verb => verb.id))(`${area}: %s responds and settles safely within eight seconds`, verb => {
       const sim = new Mansion(); place(sim, area);
-      // Start the hiding approach within walking distance of the unlocked coat closet.
-      if (area === 'hallway' && verb === 'hide') sim.place('hallway', -4, -1.8);
       const state = command(sim, verb);
       if (verb === 'hide') expect(state.player.hidden).not.toBeNull();
       expect(['normal', 'hidden', 'fun', 'refused', 'unknown', 'clarify', 'repeat']).toContain(state.lastResponseKind);
@@ -417,30 +403,30 @@ describe('context, remarks and staging', () => {
     const sim = new Mansion(); place(sim, 'storage');
     expect(command(sim, 'eat').lastRemark).toContain('木の箱は食べられない');
     expect(command(sim, 'talk').lastRemark).toContain('あるわけないよね');
-    sim.place('storage', 18.9, -3.5);
+    sim.place('storage', ...legacy('storage', 18.9, -3.5));
     expect(command(sim, 'eat').lastRemark).not.toContain('箱');
   });
   it('refuses to hurt the dog or a person with different words, without selection', () => {
     const sim = new Mansion(); place(sim, 'dog');
     expect(command(sim, 'kick')).toMatchObject({ lastRemark: TEXT.gentleDog, lastResponseKind: 'refused' });
-    sim.place('sitting', -.2, -6);
+    sim.place('sitting', ...legacy('sitting', -.2, -6));
     expect(command(sim, 'hit')).toMatchObject({ lastRemark: TEXT.gentlePerson, lastResponseKind: 'refused' });
   });
   it('a capable target still wins over a closer unsuitable object', () => {
-    const sim = new Mansion(); sim.place('dog', 9.7, -6.9);
+    const sim = new Mansion(); sim.place('dog', ...legacy('dog', 9.7, -6.9));
     expect(command(sim, 'touch').discoveries.dog).toEqual(['touch']);
   });
   it('no known verb falls back to the generic lines in an empty spot', () => {
     for (const { id } of VERBS) {
-      const sim = new Mansion(); sim.place('hallway', 4, -1.4);
+      const sim = new Mansion(); sim.place('foyer', 0, 4.8);
       expect(GENERIC_LINES, id).not.toContain(command(sim, id).lastRemark);
     }
   });
   it('walking interrupts a gesture', () => {
-    const sim = new Mansion(); sim.place('hallway', 4, -1.4);
+    const sim = new Mansion(); sim.place('foyer', 0, 4.8);
     sim.submit('ski'); sim.step(.2); expect(sim.snapshot().timeline).not.toBeNull();
     sim.move(1, 0); sim.step(.5); expect(sim.snapshot().timeline).toBeNull();
-    expect(sim.snapshot().player.x).toBeGreaterThan(4.8);
+    expect(sim.snapshot().player.x).toBeGreaterThan(.8);
   });
   it.each(['touch', 'love', 'like', 'talk'])('%s stands beside the dog, face to face', verb => {
     const sim = new Mansion(); place(sim, 'dog'); sim.submit(`${verb} dog`);
@@ -453,7 +439,7 @@ describe('context, remarks and staging', () => {
   });
   it('sits centred on the seat, facing forward', () => {
     const sim = new Mansion(); place(sim, 'sitting');
-    const { player } = command(sim, 'sit');
+    const { player } = command(sim, 'sit chair');
     expect(player).toMatchObject({ clip: 'sit', facing: 0 });
     const chair = OBJECTS.find(o => o.kind === 'chair' && distance(o, player) < .2);
     expect(chair).toBeDefined();

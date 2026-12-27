@@ -48,23 +48,25 @@ export const FIRST_REST = 20;
 /** The sitting room is protected (the old book says so). The monster never enters; a chase ends at its door. */
 export const SAFE_AREA: Area = 'sitting';
 /** Where the player wakes up after being caught. */
-export const RESPAWN = { area: 'sitting' as Area, x: 0, z: -5.1, facing: Math.PI };
+export const RESPAWN = { area: 'sitting' as Area, x: -9.5, z: 4, facing: Math.PI };
 
-/** Below the house, and the hallway point in front of the cellar door. Resting = at `below`, not drawn. */
-export const CELLAR_POINTS = { below: { x: CELLAR.x, z: -3.7 }, door: { x: CELLAR.x, z: -3.0 }, hall: { x: CELLAR.x, z: -1.9 } } as const;
+/** Below the house (under the kitchen), the cellar doorway, and the service-passage point in front of it. */
+export const CELLAR_POINTS = { below: { x: CELLAR.x, z: CELLAR.z - .7 }, door: { x: CELLAR.x, z: CELLAR.z }, hall: { x: CELLAR.x, z: CELLAR.z + 1.1 } } as const;
 
-/** Points inside each room it walks to and looks around from (clear of furniture). The hallway uses HALL_LANE. */
+/** Points inside each room it walks to and looks around from (clear of furniture). Never the safe room. */
 export const PATROL_POINTS: Readonly<Partial<Record<Area, readonly { x: number; z: number }[]>>> = {
-  study: [{ x: -8, z: -6.1 }, { x: -6.6, z: -8.2 }],
-  dog: [{ x: 7, z: -5.8 }, { x: 9.3, z: -8.4 }],
-  storage: [{ x: 14.6, z: -7.6 }, { x: 16, z: -5.2 }],
-  greenhouse: [{ x: -8, z: 2.6 }, { x: -8.4, z: 5.4 }],
-  kitchen: [{ x: 0, z: 2.1 }, { x: .6, z: 5.6 }],
-  aquarium: [{ x: 7, z: 2.1 }, { x: 7.4, z: 5.2 }],
-  music: [{ x: 15.5, z: 2.6 }, { x: 15.2, z: 5.4 }],
+  foyer: [{ x: -1, z: 5.6 }, { x: 1.2, z: 4 }],
+  hall: [{ x: 2.8, z: -2.2 }, { x: -2.9, z: -8.6 }],
+  gallery: [{ x: 6.8, z: 4.6 }, { x: 11.2, z: 4.2 }],
+  service: [{ x: -1.8, z: -12.4 }, { x: 4.2, z: -12.4 }],
+  study: [{ x: -9.4, z: -6.4 }, { x: -7.4, z: -3.2 }],
+  dog: [{ x: -10.2, z: -11.6 }, { x: -8.6, z: -11 }],
+  storage: [{ x: -11.2, z: -20.4 }, { x: -7.2, z: -17.4 }],
+  kitchen: [{ x: 1.5, z: -15.6 }, { x: 2.8, z: -20 }],
+  greenhouse: [{ x: 9.8, z: -22.6 }, { x: 11, z: -18.6 }],
+  aquarium: [{ x: 9, z: -15.6 }, { x: 8.6, z: -11.4 }],
+  music: [{ x: 9.8, z: -7.6 }, { x: 9.6, z: -1.8 }],
 };
-/** The hallway walking line. Doors are reached via doorPoints(area) from world.ts. */
-export const HALL_LANE = { z: -1.5, points: [-10, -4, 4, 12, 20] } as const;
 
 /**
  * Noises it can hear: radius in metres along walkable routes (through doorways). A noise inside the safe area

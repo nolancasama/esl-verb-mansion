@@ -22,7 +22,7 @@ export function approachPath(start: Point, goal: Point, y: number, objects: read
   const open = [{ ...origin, cost: 0, score: distance(origin, goal), parent: '' }];
   const visited = new Map<string, (typeof open)[number]>();
   let last: (typeof open)[number] | undefined;
-  while (open.length && visited.size < 1800) {
+  while (open.length && visited.size < 5000) {
     open.sort((a, b) => a.score - b.score);
     const node = open.shift()!;
     const id = key(node);
@@ -38,5 +38,28 @@ export function approachPath(start: Point, goal: Point, y: number, objects: read
   if (!last || !clearAt(goal.x, goal.z, y, objects, ignore)) return null;
   const result = [goal];
   while (last.parent) { result.unshift({ x: last.x, z: last.z }); last = visited.get(last.parent)!; }
+  return result;
+}
+
+/** Is the straight line from one point to another walkable (sampled every 10 cm)? */
+export function clearLine(from: Point, to: Point, objects: readonly WorldObject[], ignore?: string, radius: number = PHYSICS.radius): boolean {
+  const steps = Math.max(1, Math.ceil(distance(from, to) / .1));
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    if (!clearAt(from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t, 0, objects, ignore, radius)) return false;
+  }
+  return true;
+}
+/** Skip grid corners wherever the way is straight and clear (string pulling). */
+export function smoothPath(start: Point, path: Point[], objects: readonly WorldObject[], ignore?: string): Point[] {
+  const result: Point[] = [];
+  let from = start, rest = [...path];
+  while (rest.length) {
+    let next = rest.length - 1;
+    while (next > 0 && !clearLine(from, rest[next], objects, ignore)) next--;
+    from = rest[next];
+    result.push(from);
+    rest = rest.slice(next + 1);
+  }
   return result;
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HIDING } from '../data/hiding';
 import { CELLAR_POINTS, FIRST_REST, MONSTER, SAFE_AREA, WAKE_AFTER } from '../data/monster';
-import { AREAS, areaAt, doorPoints, OBJECTS, PHYSICS, type Area } from '../data/world';
+import { AREAS, areaAt, OBJECTS, PHYSICS, type Area } from '../data/world';
+import { CONNECTIONS, doorPoint } from '../data/architecture';
 import { clearAt, distance } from './collision';
 import type { Difficulty } from './contract';
 import { Monster } from './monster';
@@ -16,11 +17,12 @@ function encounter(difficulty: Difficulty = 'gentle') {
   monster.setDifficulty(difficulty);
   const events: SimEvent[] = [];
   const frame = {
-    player: { x: 0, z: -5.1, hidden: null as string | null, running: false },
+    player: { x: -9.5, z: 3.9, hidden: null as string | null, running: false },
+    open: () => true,
     keyHeld: false, typing: false, chapterEnded: false, time: 0,
     objects: () => [...OBJECTS], events,
     remark: (text: string) => events.push({ type: 'remark', text }),
-    respawn: (): void => { Object.assign(frame.player, { x: 0, z: -5.1, hidden: null }); },
+    respawn: (): void => { Object.assign(frame.player, { x: -9.5, z: 3.9, hidden: null }); },
   };
   const step = (seconds: number) => {
     for (let i = 0; i < Math.round(seconds / dt); i++) {
@@ -115,16 +117,17 @@ describe('the roaming monster', () => {
     const { monster, step, until, heard } = encounter(difficulty);
     monster.debug('wake');
     until(() => monster.view.area !== 'cellar', 2);
-    expect(monster.view.area).toBe('hallway');
+    expect(monster.view.area).toBe('service');
     expect(distance(monster.view, CELLAR_POINTS.door)).toBeLessThanOrEqual(MONSTER[difficulty].walk * dt + 1e-8);
     expect(heard('emerge')).toBe(true);
-    const rooms = new Set<Area>();
+    const rooms = new Set<Area>(), visited = new Set<Area>();
     until(() => {
       const m = monster.view;
-      if (m.area !== 'cellar' && m.area !== 'hallway') rooms.add(m.area);
+      if (m.area !== 'cellar') visited.add(m.area);
+      if (m.area !== 'cellar' && m.state === 'patrol' && m.clip === 'look') rooms.add(m.area);
       return m.state === 'resting';
-    }, 110);
-    expect(rooms.has(SAFE_AREA)).toBe(false);
+    }, 160);
+    expect(visited.has(SAFE_AREA)).toBe(false);
     expect(rooms.size).toBe(MONSTER[difficulty].roomsPerPatrol);
     expect(heard('rest')).toBe(true);
     step(MONSTER[difficulty].rest[0] - dt);
@@ -133,18 +136,20 @@ describe('the roaming monster', () => {
 
   it('requires continuous sight, a close enough target, a clear cone and a visible player', () => {
     const { monster, frame, step, heard } = encounter();
-    monster.debug({ area: 'hallway', x: 0, z: -1.5, facing: Math.PI / 2 });
-    Object.assign(frame.player, { x: 6, z: -1.5 });
+    // The service passage: a straight 11 m run to test sight along.
+    monster.debug({ area: 'service', x: -4, z: -12.5, facing: Math.PI / 2 });
+    Object.assign(frame.player, { x: 2, z: -12.5 });
     step(1);
     expect(heard('alert')).toBe(false);
-    Object.assign(frame.player, { x: -3 });
+    Object.assign(frame.player, { x: -5.1 });
     step(1);
     expect(heard('alert')).toBe(false);
-    Object.assign(frame.player, { x: 3, hidden: 'coat-closet' });
+    Object.assign(frame.player, { x: -1, hidden: 'service-cupboard' });
     step(1);
     expect(heard('alert')).toBe(false);
     // Reset the test facing after three seconds of looking around.
-    monster.debug({ area: 'hallway', x: 0, z: -1.5, facing: Math.PI / 2 });
+    monster.debug({ area: 'service', x: -4, z: -12.5, facing: Math.PI / 2 });
+    frame.player.x = -1;
     frame.player.hidden = null;
     step(MONSTER.gentle.notice - dt);
     expect(heard('alert')).toBe(false);
@@ -156,13 +161,13 @@ describe('the roaming monster', () => {
 
   it('hears through doors, but not through walls or from the safe room', () => {
     const { monster, step } = encounter();
-    monster.debug({ area: 'hallway', x: 2.8, z: -.6 });
-    // Close in a straight line, but the detour via the kitchen door is more than five metres.
-    monster.noise('jump', { x: 2.8, z: 2 });
-    monster.noise('drum', { x: 0, z: -5 });
+    monster.debug({ area: 'service', x: 1, z: -12.5 });
+    // Close in a straight line through the kitchen wall, but the walk round through its doorway is over five metres.
+    monster.noise('jump', { x: -1, z: -16 });
+    monster.noise('drum', { x: -9.5, z: 3.9 });
     step(dt);
     expect(monster.view.state).toBe('patrol');
-    const source = { x: 0, z: 1.5 };
+    const source = { x: 2.5, z: -16 };
     monster.noise('run', source);
     step(dt);
     expect(monster.view).toMatchObject({ state: 'investigate', interest: source });
@@ -172,26 +177,27 @@ describe('the roaming monster', () => {
 
   it('gives up at the sitting-room door when the player gets to safety', () => {
     const { monster, frame, step, until, heard } = encounter();
-    monster.debug({ area: 'hallway', x: 3, z: -1.5, facing: -Math.PI / 2 });
-    Object.assign(frame.player, { x: 0, z: -1.5 });
+    monster.debug({ area: 'hall', x: -2, z: .4, facing: -Math.PI / 2 });
+    Object.assign(frame.player, { x: -4.6, z: .4 });
     until(() => monster.view.state === 'chase', 3);
-    Object.assign(frame.player, { x: 0, z: -4.5 });
+    Object.assign(frame.player, { x: -7, z: .4 });
     until(() => heard('growl'), 4);
-    expect(monster.view).toMatchObject({ state: 'leaving', area: 'hallway', ...doorPoints(SAFE_AREA).outside });
+    const door = CONNECTIONS.find(k => k.id === 'hall-sitting')!;
+    expect(monster.view).toMatchObject({ state: 'leaving', area: 'hall', ...doorPoint(door, 'hall') });
     step(1);
     expect(monster.caught).toBeNull();
   });
 
   it('loses the player, searches the last known area and sniffs without finding an unseen hider', () => {
     const { monster, frame, step, until, heard } = encounter('normal');
-    monster.debug({ area: 'dog', x: 8, z: -6.5 });
-    Object.assign(frame.player, { x: 8, z: -4.2 });
+    monster.debug({ area: 'dog', x: -9.5, z: -12.5 });
+    Object.assign(frame.player, { x: -9.5, z: -10.2 });
     until(() => monster.view.state === 'chase', 2);
     monster.hide(cupboard);
     expect(monster.view.suspects).toBeNull();
     Object.assign(frame.player, cupboard.hidden, { hidden: cupboard.id });
     until(() => heard('lost'), 4);
-    expect(monster.view).toMatchObject({ state: 'search', suspects: null, interest: { x: 8, z: -4.2 } });
+    expect(monster.view).toMatchObject({ state: 'search', suspects: null, interest: { x: -9.5, z: -10.2 } });
     until(() => heard('sniff'), 6);
     expect(monster.view.clip).toBe('sniff');
     until(() => heard('leave-area'), 12);
@@ -203,7 +209,7 @@ describe('the roaming monster', () => {
 
   it.each(['gentle', 'normal'] as const)('checks seen hiders on %s', difficulty => {
     const { monster, frame, until, heard } = encounter(difficulty);
-    monster.debug({ area: 'dog', x: 8, z: -6.5, facing: 2.3 });
+    monster.debug({ area: 'dog', x: -9.5, z: -12.5, facing: 2.3 });
     monster.hide(cupboard);
     Object.assign(frame.player, cupboard.hidden, { hidden: cupboard.id });
     expect(monster.view.suspects).toBe(cupboard.id);
@@ -214,7 +220,7 @@ describe('the roaming monster', () => {
 
   it('drops suspicion if a hider gets out before the monster reaches the hiding place', () => {
     const { monster, frame, step } = encounter('normal');
-    monster.debug({ area: 'dog', x: 8, z: -6.5, facing: 2.3 });
+    monster.debug({ area: 'dog', x: -9.5, z: -12.5, facing: 2.3 });
     monster.hide(cupboard);
     Object.assign(frame.player, cupboard.hidden, { hidden: cupboard.id });
     step(.3);
@@ -227,16 +233,16 @@ describe('the roaming monster', () => {
 
   it('still notices a visible player on its way back to the cellar', () => {
     const { monster, frame, until } = encounter('gentle');
-    monster.debug({ area: 'hallway', x: 17.5, z: -1.5, facing: -Math.PI / 2 });
-    Object.assign(frame.player, { x: 9.6, z: -1.5 });
+    monster.debug({ area: 'service', x: 4.8, z: -12.4, facing: Math.PI / 2 });
+    Object.assign(frame.player, { x: -4.6, z: -12 });
     until(() => monster.view.state === 'leaving', 8);
     until(() => monster.view.state === 'alert', 8);
   });
 
   it('keeps the reaction window and reports a timed catch before returning to the cellar', () => {
     const { monster, frame, step, until } = encounter('normal');
-    monster.debug({ area: 'hallway', x: 10, z: -1.5, facing: Math.PI / 2 });
-    Object.assign(frame.player, { x: 11.5, z: -1.5 });
+    monster.debug({ area: 'service', x: -1, z: -12.5, facing: Math.PI / 2 });
+    Object.assign(frame.player, { x: .5, z: -12.5 });
     until(() => monster.view.state === 'alert', 1);
     step(MONSTER.normal.alertPause - dt);
     expect(monster.view.state).toBe('alert');
@@ -253,13 +259,13 @@ describe('the roaming monster', () => {
 
   it('slows movement only for the typing budget, then resumes the usual speed', () => {
     const { monster, frame, step, until } = encounter('normal');
-    monster.debug({ area: 'hallway', x: 0, z: -1.5, facing: Math.PI / 2 });
-    Object.assign(frame.player, { x: 6.5, z: -1.5 });
+    monster.debug({ area: 'service', x: -4, z: -12.5, facing: Math.PI / 2 });
+    Object.assign(frame.player, { x: 2.5, z: -12.5 });
     until(() => monster.view.state === 'chase', 2);
     frame.typing = true;
     const tuning = MONSTER.normal;
     step(tuning.typingBudget);
-    expect(monster.view.x).toBeCloseTo(tuning.chase * tuning.typingSlow * tuning.typingBudget);
+    expect(monster.view.x).toBeCloseTo(-4 + tuning.chase * tuning.typingSlow * tuning.typingBudget);
     const x = monster.view.x;
     step(.2);
     expect(monster.view.x - x).toBeCloseTo(tuning.chase * .2);
@@ -267,12 +273,12 @@ describe('the roaming monster', () => {
 
   it('runs noisily for six seconds and extends on repeat', () => {
     const sim = new Mansion();
-    sim.debugMonster({ area: 'hallway', x: 2, z: -1.8 });
+    sim.debugMonster({ area: 'foyer', x: 2.6, z: 3.2, facing: Math.PI });
     sim.submit('run');
     sim.move(1, 0);
     sim.step(.5);
     expect(sim.snapshot().player).toMatchObject({ running: true, clip: 'run' });
-    expect(sim.snapshot().player.x).toBeCloseTo(-4 + 3.8 * .5);
+    expect(sim.snapshot().player.x).toBeCloseTo(3.8 * .5);
     sim.move(0, 0);
     expect(sim.snapshot().monster.state).toBe('investigate');
     sim.debugMonster('rest');

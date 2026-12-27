@@ -1,6 +1,7 @@
 import { parseCommand } from '../language/parser';
 import { NOUNS } from '../language/vocab';
-import { AREAS, areaAt, doorZ, STAIRS, HIDDEN, LABELS_JA, NORMAL, nounLabel, OBJECTS, PHYSICS, ROOMS, SIDE_ROOMS, type Area, type WorldObject } from '../data/world';
+import { AREAS, areaAt, HIDDEN, LABELS_JA, NORMAL, nounLabel, OBJECTS, PHYSICS, ROOMS, STAIRCASE, type Area, type WorldObject } from '../data/world';
+import { CONNECTIONS, connectionsOf, openingCentre } from '../data/architecture';
 import { BOOK_COLORS, LOCKS, lookLine, READABLE, VIEWS, type ViewDef } from '../data/puzzles';
 import { Remarks, TEXT } from '../data/remarks';
 import { ACTIONS, ALIASES, MIMES, type ActionDefinition } from './actions';
@@ -12,7 +13,7 @@ import type { Difficulty, HideInspect, HorrorEventType, HorrorSnapshot, PlayerHo
 import { Monster, type MonsterDebug } from './monster';
 import { Inhabitants } from './inhabitants';
 import { routeBetween, walk } from './navigation';
-import { DEEDS, deliverBasket, initialRooms, present, putBack, regrowVegetables, type Deed, type DeedWorld, type RoomState } from './deeds';
+import { DEEDS, passableFor, deliverBasket, initialRooms, present, putBack, regrowVegetables, type Deed, type DeedWorld, type RoomState } from './deeds';
 export type { RoomState } from './deeds';
 
 export type ResponseKind = 'normal' | 'hidden' | 'fun' | 'refused' | 'unknown' | 'clarify' | 'repeat';
@@ -62,18 +63,18 @@ interface RunningAction {
 const emptyRooms = (): Record<Area, string[]> => Object.fromEntries(AREAS.map(area => [area, []])) as unknown as Record<Area, string[]>;
 const HOME_FACING: Record<string, number> = { 'npc-a': Math.PI / 2, 'npc-b': -Math.PI / 2 };
 /** Where an invited guest stands in the music room. */
-const GUEST_SPOT = { x: 15.2, z: 3.9 };
+const GUEST_SPOT = { x: 9.7, z: -6.1 };
 const PERFORMING = /piano|guitar|drum|sing|dance/;
 const smooth = (n: number) => n * n * (3 - 2 * n);
 
 /** Headless world. All durations, gravity, reactions and discoveries run at exactly 60 Hz. */
 export class Mansion {
-  private player: Player = { x: -4, y: 0, z: -1.8, facing: 0, hidden: null, running: false, action: null, clip: 'idle', grounded: true };
-  private dog: Dog = { area: 'dog', x: 8, z: -6.2, facing: 0, mode: 'idle', following: false, clip: 'idle' };
-  private box = { x: 14.4, z: -5.4 };
+  private player: Player = { x: 0, y: 0, z: 6.3, facing: Math.PI, hidden: null, running: false, action: null, clip: 'idle', grounded: true };
+  private dog: Dog = { area: 'dog', x: -9.5, z: -12.2, facing: 0, mode: 'idle', following: false, clip: 'idle' };
+  private box = { x: -11.1, z: -18.4 };
   private keyHeld = false;
   private doorOpen = false;
-  private npcs: NPC[] = [{ id: 'npc-a', x: -.8, z: -7, facing: Math.PI / 2, clip: 'talk', area: 'sitting' }, { id: 'npc-b', x: .8, z: -7.4, facing: -Math.PI / 2, clip: 'talk', area: 'sitting' }];
+  private npcs: NPC[] = [{ id: 'npc-a', x: -10.3, z: 2, facing: Math.PI / 2, clip: 'talk', area: 'sitting' }, { id: 'npc-b', x: -8.7, z: 1.6, facing: -Math.PI / 2, clip: 'talk', area: 'sitting' }];
   private rooms: RoomState = initialRooms();
   private readonly monster = new Monster();
   private readonly inhabitants = new Inhabitants(this.rooms, this.dog, event => this.events.push(event), () => this.stepBack());
@@ -105,9 +106,10 @@ export class Mansion {
   private accumulator = 0;
   private seated = false;
   private inspecting: Inspect | null = null;
-  private doors: Record<string, number> = Object.fromEntries(SIDE_ROOMS.map(area => [area, 0]));
+  private doors: Record<string, number> = Object.fromEntries(CONNECTIONS.map(k => [k.id, 0]));
 
   constructor() {
+    this.inhabitants.objects = () => this.objects();
     const self = this;
     this.world = {
       get rooms() { return self.rooms; },
@@ -157,7 +159,7 @@ export class Mansion {
     if (!ROOMS[area] || areaAt(x, z) !== area || !clearAt(x, z, 0, this.objects())) throw new Error('Unsafe test placement');
     this.running = null; this.inspecting = null; this.seated = false; this.velocityY = 0; this.player = { ...this.player, hidden: null, x, z, y: 0, grounded: true, action: null, clip: 'idle' }; this.move(0, 0); this.selected = null;
     // A test teleport is not a trail segment. Route a following dog through doors normally.
-    if (this.dog.following) this.trail = routeBetween(this.dog, this.player);
+    if (this.dog.following) this.trail = this.route(this.dog, this.player);
     this.inhabitants.relocate(this.player);
   }
   move(x: number, z: number): void {
@@ -310,8 +312,7 @@ export class Mansion {
           if (!(anything ? o.kind !== 'rug' : deed.kinds.includes(o.kind)) || (own ? !named(o, own) : useSelection && this.selected && o.id !== this.selected)) continue;
           const gap = Math.max(0, distance(this.player, o) - Math.max(o.width, o.depth) / 2);
           const implicit = !own && !(useSelection && this.selected);
-          // The hallway is long: things at its far end are not "here".
-          const range = deed.range ?? (this.area === 'hallway' ? 8 : undefined);
+          const range = deed.range;
           if ((range !== undefined && gap > range) || (implicit && deed.near !== undefined && gap > deed.near)) continue;
           pairs.push({ deed, target: o, gap });
         }
@@ -343,7 +344,7 @@ export class Mansion {
     if (reason) { this.mime(deed.verb, 'shrug', target); this.remark(reason, 'refused'); return; }
     const goal = this.deedSpot(deed, target);
     // Deeds walk anywhere within the room; only a person elsewhere in a long room is "too far".
-    if (goal && distance(this.player, goal) > ROOMS[this.area].width) { this.remark(TEXT.distant, 'refused'); return; }
+    if (goal && distance(this.player, goal) > Math.max(ROOMS[this.area].x2 - ROOMS[this.area].x1, ROOMS[this.area].z2 - ROOMS[this.area].z1)) { this.remark(TEXT.distant, 'refused'); return; }
     if (this.seated) this.standUp();
     if (!this.player.grounded || this.player.y > .1) { this.remark('まず、ゆかにおりよう。', 'refused'); return; }
     const clip = (target && deed.clips?.[target.kind]) ?? deed.clip;
@@ -407,15 +408,15 @@ export class Mansion {
       }
       this.jumpVector = { x: direction.x * 1.9, z: direction.z * 1.9 }; this.velocityY = Math.sqrt(2 * PHYSICS.gravity * PHYSICS.jumpHeight); this.player.grounded = false;
     }
-    if (verb === 'come' && target?.kind === 'dog') { this.dog.following = true; this.dog.mode = 'follow'; this.trail = routeBetween(this.dog, this.player); }
+    if (verb === 'come' && target?.kind === 'dog') { this.dog.following = true; this.dog.mode = 'follow'; this.trail = this.route(this.dog, this.player); }
     if (verb === 'stay' && target?.kind === 'dog') { this.dog.following = false; this.dog.mode = 'stay'; this.trail = []; }
     if (def.approach && target && a.success) {
       const approachObject = verb === 'feed' ? this.objects().find(o => o.kind === 'food' && o.area === this.area)! : target;
       const living = target.kind === 'dog' || target.kind === 'person';
       const gap = living && verb !== 'feed' ? (verb === 'love' || verb === 'touch' ? .4 : .6) : .28;
       let goal = this.edgePoint(approachObject, gap);
-      // Chairs face the camera; the locked door faces the hallway. Both are used from the front.
-      if (verb === 'open') goal = { x: target.x, z: target.z + target.depth / 2 + .28 };
+      // Chairs and the sock closet are used from the front, the way they face.
+      if (verb === 'open') { const f = target.facing ?? 0, out = (Math.abs(Math.sin(f)) > .5 ? target.width : target.depth) / 2 + .28; goal = { x: target.x + Math.sin(f) * out, z: target.z + Math.cos(f) * out }; }
       if (verb === 'sit') { const f = target.facing ?? 0, out = (Math.abs(Math.sin(f)) > .5 ? target.width : target.depth) / 2 + .28; goal = { x: target.x + Math.sin(f) * out, z: target.z + Math.cos(f) * out }; }
       if (living && verb !== 'feed') goal = this.besidePoint(target, gap) ?? goal;
       if (!clearAt(goal.x, goal.z, this.player.y, this.objects())) {
@@ -507,8 +508,13 @@ export class Mansion {
       const n = i * PHYSICS.boxStep / 60;
       const bx = this.box.x + dir.x * n, bz = this.box.z + dir.z * n;
       const px = this.player.x + dir.x * n, pz = this.player.z + dir.z * n;
-      const bounds = bx >= 12.5 + .45 && bx <= 19.5 - .45 && bz >= -10 + .45 && bz <= -3 - .45;
-      const doorway = Math.abs(bx - 16) < 1.35 && bz > -4.65;
+      const room = ROOMS.storage;
+      const bounds = bx >= room.x1 + .45 && bx <= room.x2 - .45 && bz >= room.z1 + .45 && bz <= room.z2 - .45;
+      // The box never enters the clear zone in front of any storage-room doorway, so a door can never be blocked.
+      const doorway = connectionsOf('storage').some(k => {
+        const along = k.axis === 'x' ? bx : bz, across = k.axis === 'x' ? bz : bx;
+        return Math.abs(along - k.at) < k.width / 2 + .75 && Math.abs(across - k.line) < 1.65;
+      });
       const boxBlocked = others.some(o => o.area === 'storage' && Math.abs(bx - o.x) < (.9 + o.width) / 2 - 1e-7 && Math.abs(bz - o.z) < (.9 + o.depth) / 2 - 1e-7);
       if (!bounds || doorway || boxBlocked || !clearAt(px, pz, 0, others)) break;
       travel = n;
@@ -517,6 +523,8 @@ export class Mansion {
     a.end = { x: this.player.x + dir.x * travel, z: this.player.z + dir.z * travel, y: 0 };
     if (travel < .005) { a.success = false; a.clip = this.player.clip = 'strain'; this.remark(TEXT.blocked, 'refused'); }
   }
+  /** A walking route for companions through open doorways and around furniture. */
+  private route(from: Point, to: Point): Point[] { return routeBetween(from, to, passableFor(this.rooms), this.objects(), 'dog'); }
   private face(target: Point): void { this.player.facing = Math.atan2(target.x - this.player.x, target.z - this.player.z); }
   private standUp(): void {
     if (!this.seated) return;
@@ -564,7 +572,7 @@ export class Mansion {
     if (this.rooms.invited) {
       const npc = this.npcs.find(n => n.id === this.rooms.invited)!;
       this.guest.mode = 'return';
-      this.guest.path = routeBetween(npc, OBJECTS.find(o => o.id === npc.id)!);
+      this.guest.path = this.route(npc, OBJECTS.find(o => o.id === npc.id)!);
     }
   }
 
@@ -578,7 +586,7 @@ export class Mansion {
       this.nextRadio = this.time + 1;
     }
     const before = this.monster.view.threat;
-    this.monster.tick({ player: this.player, time: this.time, keyHeld: this.keyHeld, chapterEnded: this.rooms.puzzle.stairsOpen,
+    this.monster.tick({ player: this.player, time: this.time, keyHeld: this.keyHeld, chapterEnded: this.rooms.puzzle.stairsOpen, open: passableFor(this.rooms),
       typing: this.typing || (!!this.inspecting && this.inspecting.mode !== 'hide'), objects: () => this.objects(), events: this.events,
       remark: text => this.remark(text, 'fun'), respawn: () => this.respawn() });
     if (this.monster.caught !== null) {
@@ -631,8 +639,8 @@ export class Mansion {
     this.advanceRooms(dt);
     this.inhabitants.tick(this.time, this.player, moved, this.homeNpcs());
     this.advanceMonster(moved);
-    for (const area of SIDE_ROOMS) {
-      const door = { x: ROOMS[area].x, z: doorZ(area) };
+    for (const k of CONNECTIONS) {
+      const door = openingCentre(k), area = k.id;
       const guest = this.npcs.find(n => n.id === this.rooms.invited);
       const near = distance(this.player, door) < 1.8 || distance(this.dog, door) < 1.4 || (!!guest && distance(guest, door) < 1.4)
         || (this.monster.view.area !== 'cellar' && distance(this.monster.view, door) < 1.4)
@@ -659,7 +667,7 @@ export class Mansion {
     if (!id) return;
     const npc = this.npcs.find(n => n.id === id)!, home = OBJECTS.find(o => o.id === id)!, g = this.guest;
     if (this.running?.target?.id === id && this.running.phase !== 'approach') return;
-    if (g.mode === 'home') { g.mode = 'follow'; g.left = false; g.trail = routeBetween(npc, this.player); }
+    if (g.mode === 'home') { g.mode = 'follow'; g.left = false; g.trail = this.route(npc, this.player); }
     let moving = false;
     if (g.mode === 'follow') {
       const before = { x: npc.x, z: npc.z };
@@ -677,7 +685,7 @@ export class Mansion {
       const before = { x: npc.x, z: npc.z };
       walk(npc, g.path, PHYSICS.guestSpeed, dt);
       moving = distance(before, npc) > .001;
-      if (this.area !== 'music') { g.mode = 'return'; g.path = routeBetween(npc, home); }
+      if (this.area !== 'music') { g.mode = 'return'; g.path = this.route(npc, home); }
     } else if (g.mode === 'return') {
       moving = true;
       if (walk(npc, g.path, PHYSICS.guestSpeed, dt)) {
@@ -698,7 +706,7 @@ export class Mansion {
     const objects = this.objects();
     if (clearAt(this.player.x + dx, this.player.z, this.player.y, objects)) this.player.x += dx;
     if (clearAt(this.player.x, this.player.z + dz, this.player.y, objects)) this.player.z += dz;
-    else if (dz < 0 && this.rooms.puzzle.stairsOpen && Math.abs(this.player.x - STAIRS.x) < STAIRS.width / 2 && this.area === 'hallway') {
+    else if (dz < 0 && this.rooms.puzzle.stairsOpen && Math.abs(this.player.x - STAIRCASE.x) < STAIRCASE.width / 2 && this.area === 'hall' && this.player.z < STAIRCASE.bottom + 1) {
       const line = '上は まだ くらくて すすめない……。';
       if (this.lastRemark !== line) this.remark(line, 'refused');
     }
@@ -716,7 +724,7 @@ export class Mansion {
     const dt = PHYSICS.tick;
     if (a.phase === 'approach') {
       a.pathTime += dt;
-      if (a.pathTime > (a.verb === 'hide' && a.area === 'hallway' ? 16 : a.deed ? 6 : 3.8)) { this.cancelAction(); this.remark(TEXT.path, 'refused'); return; }
+      if (a.pathTime > (a.verb === 'hide' && ['hall', 'music'].includes(a.area) ? 16 : a.deed ? 6 : 3.8)) { this.cancelAction(); this.remark(TEXT.path, 'refused'); return; }
       const goal = a.path[0];
       if (!goal) { this.ready(a); return; }
       const d = distance(this.player, goal), n = Math.min(d, PHYSICS.speed * dt);
@@ -939,7 +947,7 @@ export class Mansion {
     const engaged = !!this.running && !this.running.mime && (this.running.target?.kind === 'dog' || this.running.verb === 'feed');
     if (this.inhabitants.greeting && this.dog.following && !engaged) {
       this.dog.clip = 'wag';
-      if (!this.dogActionPath.length) this.trail = routeBetween(this.dog, this.player);
+      if (!this.dogActionPath.length) this.trail = this.route(this.dog, this.player);
     }
     if (this.dogActionPath.length) {
       let budget = PHYSICS.dogSpeed * dt;
@@ -992,7 +1000,7 @@ export class Mansion {
     this.dog.area = areaAt(this.dog.x, this.dog.z);
     const hosts = this.homeNpcs();
     if (before !== this.dog.area && this.inhabitants.greetDog()) {
-      const goal = { x: -7.4, z: 4.5 };
+      const goal = { x: 9.6, z: -20.5 };
       this.dogActionPath = approachPath(this.dog, goal, 0, this.objects(), this.dog.area, areaAt, 'dog') ?? [];
     }
     if (before !== 'sitting' && this.dog.area === 'sitting' && hosts.length) { this.events.push({ type: 'say', text: 'わあ、いぬがきた！', target: hosts[0].id }); hosts.forEach(n => { n.clip = 'join'; }); }

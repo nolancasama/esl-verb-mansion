@@ -30,10 +30,10 @@ export interface InhabitantDef {
 
 export const INHABITANTS: readonly InhabitantDef[] = [
   { id: 'gardener', name: 'にわしの おじさん', form: 'scarecrow', object: 'scarecrow', area: 'greenhouse',
-    post: { x: -9.6, z: 2.2, facing: -Math.PI / 2 }, child: 'npc-a', clue: 'diary', ability: 'clear-vines',
+    post: { x: 7.4, z: -22.8, facing: -Math.PI / 2 }, child: 'npc-a', clue: 'diary', ability: 'clear-vines',
     talk: ['ありがとう！ 花の 色で、ぜんぶ 思い出したよ。', 'かいだんの つるは、のろいの つるだ。わたしなら きれる。', 'ハナは げんきかい？ あの子が 日記を 書いていたんだね。'] },
   { id: 'chef', name: 'コックの おばさん', form: 'ghost', object: 'ghost', area: 'kitchen',
-    post: { x: -1.6, z: 5.25, facing: -Math.PI / 2 }, child: 'npc-b', clue: 'soup-letter', ability: 'stairs-key',
+    post: { x: -3.6, z: -15.75, facing: -Math.PI / 2 }, child: 'npc-b', clue: 'soup-letter', ability: 'stairs-key',
     talk: ['かいぶつは、大きな 音に よってくるわ。しずかにね。', 'こわく なったら、かくれるのよ。どの へやにも かくれる ばしょが あるわ。', 'おしゃべりの へやには、かいぶつは 入れないの。', 'かいだんの 上にも、まだ のろわれた 人が いるの……。'] },
 ];
 export const inhabitant = (id: InhabitantId): InhabitantDef => INHABITANTS.find(i => i.id === id)!;

@@ -19,13 +19,13 @@ export interface DocumentDef {
 }
 
 export const DOCUMENTS: Readonly<Record<string, DocumentDef>> = {
-  'door-sign': { id: 'door-sign', title: 'げんかんの はり<ruby>紙<rt>がみ</rt></ruby>', style: 'sign', area: 'hallway',
+  'door-sign': { id: 'door-sign', title: 'げんかんの はり<ruby>紙<rt>がみ</rt></ruby>', style: 'sign', area: 'foyer',
     lines: ['Help us!', 'A monster lives in this house.', 'It changed our family.', 'Find the notes. Look and read.'] },
   'study-note': { id: 'study-note', title: '<ruby>勉強<rt>べんきょう</rt></ruby>の<ruby>部屋<rt>へや</rt></ruby>の メモ', style: 'note', area: 'study',
     lines: ['The key is on the shelf in the storage room.', 'The wooden box is very strong.'] },
   'old-book': { id: 'old-book', title: 'ふるい <ruby>本<rt>ほん</rt></ruby>', style: 'book', area: 'study',
     lines: ['This is an old house.', 'At night, something walks in the hall.', 'Listen. Be quiet.', 'When it comes, hide!', 'It cannot go into the sitting room.'] },
-  'fish-note': { id: 'fish-note', title: 'クローゼットの メモ', style: 'note', area: 'hallway',
+  'fish-note': { id: 'fish-note', title: 'クローゼットの メモ', style: 'note', area: 'gallery',
     lines: ['There are three numbers behind the fish.', 'But the glass is very dirty.'] },
   'clock-note': { id: 'clock-note', title: 'たからばこの メモ', style: 'note', area: 'music',
     lines: ['Three numbers open the safe.', 'The first number: Look at the big clock. What time is it?',
@@ -95,23 +95,23 @@ export const LOCKS: Readonly<Record<string, LockDef>> = {
 /** Where to stand and what the eyes rest on when looking at or reading a thing. Others use a generic view. */
 export interface ViewDef { stand: { x: number; z: number }; focus: { x: number; y: number; z: number }; fov: number }
 export const VIEWS: Readonly<Record<string, ViewDef>> = {
-  aquarium: { stand: { x: 10.15, z: 3.2 }, focus: { x: 11.25, y: .98, z: 3.2 }, fov: 50 },
-  clock: { stand: { x: 4, z: -1.5 }, focus: { x: 4, y: 1.45, z: -2.6 }, fov: 42 },
-  bookshelf: { stand: { x: -6.3, z: -7.85 }, focus: { x: -6.3, y: .95, z: -9.47 }, fov: 62 },
-  chest: { stand: { x: 18.3, z: 3.5 }, focus: { x: 18.95, y: .33, z: 3.5 }, fov: 46 },
-  'chest-note': { stand: { x: 18.3, z: 3.5 }, focus: { x: 19, y: .45, z: 3.5 }, fov: 46 },
-  safe: { stand: { x: 5.5, z: -8.2 }, focus: { x: 5.5, y: .45, z: -9.3 }, fov: 50 },
-  'safe-letter': { stand: { x: 5.5, z: -8.2 }, focus: { x: 5.5, y: .42, z: -9.45 }, fov: 46 },
-  diary: { stand: { x: 8.9, z: -8.95 }, focus: { x: 8.9, y: .8, z: -9.72 }, fov: 44 },
-  scarecrow: { stand: { x: -8.45, z: 4.75 }, focus: { x: -7.4, y: 1.35, z: 5.3 }, fov: 48 },
-  'stair-gate': { stand: { x: 21.5, z: -1.4 }, focus: { x: 21.5, y: 1.1, z: -3 }, fov: 62 },
-  vines: { stand: { x: 21.5, z: -1.4 }, focus: { x: 21.5, y: 1.0, z: -2.8 }, fov: 62 },
-  'cellar-door': { stand: { x: 12, z: -1.5 }, focus: { x: 12, y: 1.0, z: -2.95 }, fov: 58 },
-  'front-door': { stand: { x: -4, z: -1.5 }, focus: { x: -4, y: 1.1, z: -2.95 }, fov: 64 },
-  'door-sign': { stand: { x: -3.68, z: -1.6 }, focus: { x: -3.68, y: 1.3, z: -2.86 }, fov: 46 },
-  'study-note': { stand: { x: -9.6, z: -8.55 }, focus: { x: -9.5, y: 1.26, z: -9.92 }, fov: 44 },
-  'locked-door': { stand: { x: 18.4, z: -2 }, focus: { x: 18.55, y: .8, z: -2.85 }, fov: 50 },
-  'closet-note': { stand: { x: 18.4, z: -2 }, focus: { x: 18.72, y: .85, z: -2.9 }, fov: 46 },
+  aquarium: { stand: { x: 12.65, z: -13.8 }, focus: { x: 13.75, y: .98, z: -13.8 }, fov: 50 },
+  clock: { stand: { x: -4, z: -2.5 }, focus: { x: -5.1, y: 1.45, z: -2.5 }, fov: 42 },
+  bookshelf: { stand: { x: -7.8, z: -6.85 }, focus: { x: -7.8, y: .95, z: -8.47 }, fov: 62 },
+  chest: { stand: { x: 12.8, z: -6.5 }, focus: { x: 13.45, y: .33, z: -6.5 }, fov: 46 },
+  'chest-note': { stand: { x: 12.8, z: -6.5 }, focus: { x: 13.5, y: .45, z: -6.5 }, fov: 46 },
+  safe: { stand: { x: -12, z: -14.2 }, focus: { x: -12, y: .45, z: -15.3 }, fov: 50 },
+  'safe-letter': { stand: { x: -12, z: -14.2 }, focus: { x: -12, y: .42, z: -15.45 }, fov: 46 },
+  diary: { stand: { x: -7.95, z: -14.95 }, focus: { x: -7.95, y: .8, z: -15.72 }, fov: 44 },
+  scarecrow: { stand: { x: 8.55, z: -20.25 }, focus: { x: 9.6, y: 1.35, z: -19.7 }, fov: 48 },
+  'stair-gate': { stand: { x: 0, z: -2.2 }, focus: { x: 0, y: 1.1, z: -3.4 }, fov: 62 },
+  vines: { stand: { x: 0, z: -2.2 }, focus: { x: 0, y: 1.0, z: -3.25 }, fov: 62 },
+  'cellar-door': { stand: { x: -3.5, z: -12.6 }, focus: { x: -3.5, y: 1.0, z: -13.95 }, fov: 58 },
+  'front-door': { stand: { x: 0, z: 6.6 }, focus: { x: 0, y: 1.1, z: 7.95 }, fov: 64 },
+  'door-sign': { stand: { x: .32, z: 6.7 }, focus: { x: .32, y: 1.3, z: 7.86 }, fov: 46 },
+  'study-note': { stand: { x: -11.1, z: -7.55 }, focus: { x: -11, y: 1.26, z: -8.92 }, fov: 44 },
+  'locked-door': { stand: { x: 12, z: 4.5 }, focus: { x: 12.85, y: .8, z: 4.5 }, fov: 50 },
+  'closet-note': { stand: { x: 12, z: 4.5 }, focus: { x: 12.95, y: .85, z: 4.5 }, fov: 46 },
 };
 
 export const FLOWER_NAMES: Record<FlowerColor, string> = { red: 'あかい', blue: 'あおい', yellow: 'きいろい' };

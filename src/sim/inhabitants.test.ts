@@ -3,6 +3,7 @@ import { FAVORITE_SOUP, inhabitant } from '../data/inhabitants';
 import { RESPAWN, WAKE_AFTER } from '../data/monster';
 import { PHYSICS } from '../data/world';
 import { Mansion, type Snapshot } from './simulation';
+import { legacy, walkTo as go } from './legacy';
 
 const gardener = (s: Snapshot) => s.inhabitants.find(v => v.id === 'gardener')!;
 const chef = (s: Snapshot) => s.inhabitants.find(v => v.id === 'chef')!;
@@ -38,9 +39,9 @@ function bloom(sim: Mansion) {
 }
 
 function bringDog(sim: Mansion) {
-  sim.place('dog', 8, -5.1);
+  sim.place('dog', ...legacy('dog', 8, -5.1));
   expect(command(sim, 'follow dog').dog.following).toBe(true);
-  sim.place('greenhouse', -8, 3);
+  sim.place('greenhouse', ...legacy('greenhouse', -8, 3));
   return until(sim, s => gardener(s).stage >= 1);
 }
 
@@ -54,11 +55,10 @@ function restoreGardener(sim: Mansion) {
 }
 
 function harvest(sim: Mansion, ...vegetables: string[]) {
-  sim.place('greenhouse', -8, 2);
+  sim.place('greenhouse', ...legacy('greenhouse', -8, 2));
   for (const vegetable of vegetables) command(sim, 'pick ' + vegetable);
   expect(command(sim, 'carry basket').rooms.carried).toBe('basket');
-  sim.place('hallway', 0, -1.4);
-  walk(sim, 'z', 2);
+  go(sim, 'kitchen');
   expect(sim.snapshot().rooms.carried).toBeNull();
 }
 
@@ -76,7 +76,7 @@ describe('cursed inhabitants', () => {
   });
   it('needs the dog and yellow flower, keeps failed offerings, and heals tomatoes only on restoration', () => {
     const sim = new Mansion();
-    sim.place('greenhouse', -8, 2);
+    sim.place('greenhouse', ...legacy('greenhouse', -8, 2));
     bloom(sim);
     expect(gardener(sim.snapshot()).stage).toBe(0);
     expect(command(sim, 'pick green flower').rooms.carried).toBeNull();
@@ -107,7 +107,7 @@ describe('cursed inhabitants', () => {
   it('rejects a plain dish, carrots alone and extra corn, then accepts exactly the favorite soup', () => {
     const sim = new Mansion();
     sim.setDifficulty('off');
-    sim.place('kitchen', 0, 2);
+    sim.place('kitchen', ...legacy('kitchen', 0, 2));
     expect(chef(command(sim, 'cook')).stage).toBe(1);
     expect(chef(serve(sim)).stage).toBe(2);
     harvest(sim, 'carrot', 'tomato');
@@ -129,7 +129,7 @@ describe('cursed inhabitants', () => {
     expect(restored.rooms.puzzle.bigKey).toBe(true);
     expect(restored.hidden.kitchen).toEqual(['serve']);
     expect(restored.rooms.puzzle.read).toEqual([]);
-    sim.place('hallway', 21.5, -1.4);
+    sim.place('hall', 0, -2.2);
     expect(command(sim, 'open stairs').rooms.puzzle.stairsOpen).toBe(false);
   });
 
@@ -144,8 +144,8 @@ describe('cursed inhabitants', () => {
     command(sim, 'follow person');
     expect(gardener(command(sim, 'wait person')).following).toBe(false);
     command(sim, 'follow person');
-    sim.place('sitting', 0, -5.1);
-    until(sim, s => gardener(s).area === 'sitting');
+    sim.place('sitting', ...legacy('sitting', 0, -5.1));
+    until(sim, s => gardener(s).area === 'sitting', 25);
     until(sim, s => s.npcs.some(n => n.id === 'npc-a' && n.clip === 'hug'));
     expect(sim.drainEvents().filter(e => e.effect === 'heart' && e.target === 'npc-a')).toHaveLength(1);
     sim.step(3);
@@ -154,17 +154,17 @@ describe('cursed inhabitants', () => {
 
   it('requires the gardener to clear the vines, and still needs the stairs key', () => {
     const sim = new Mansion();
-    sim.place('hallway', 21.5, -1.4);
+    sim.place('hall', 0, -2.2);
     expect(command(sim, 'clear vines').rooms.puzzle.vinesCleared).toBe(false);
     expect(command(sim, 'open gate').lastRemark).toContain('つる');
     restoreGardener(sim);
     command(sim, 'come man');
-    sim.place('hallway', 21.5, -1.4);
-    until(sim, s => gardener(s).area === 'hallway' && gardener(s).x > 19, 20);
+    sim.place('hall', 0, -2.2);
+    until(sim, s => gardener(s).area === 'hall' && Math.hypot(gardener(s).x, gardener(s).z + 3.25) < 4, 30);
     command(sim, 'cut vines');
     until(sim, s => s.rooms.puzzle.vinesCleared);
     expect(command(sim, 'open gate').lastRemark).toContain('カギ');
-    expect(sim.snapshot().hidden.hallway).toEqual([]);
+    expect(sim.snapshot().hidden.hall).toEqual([]);
   });
 
   it('returns a carried flower on capture, preserves progress and sends a following ally home', () => {
@@ -198,21 +198,16 @@ describe('cursed inhabitants', () => {
 
   it('walks through chapter 1 on gentle with an awake monster and no clue prerequisites', () => {
     const sim = new Mansion();
-    walk(sim, 'x', 0);
-    walk(sim, 'z', -5.1);
+    go(sim, 'sitting');
     sim.step(WAKE_AFTER);
     expect(sim.snapshot().monster).toMatchObject({ difficulty: 'gentle', state: 'resting' });
     // Wait out the first patrol in the protected sitting room.
     until(sim, s => s.monster.state === 'patrol', 25);
-    until(sim, s => s.monster.state === 'resting', 90);
-    walk(sim, 'z', -1.4);
-    walk(sim, 'x', 8);
-    walk(sim, 'z', -5.1);
+    until(sim, s => s.monster.state === 'resting', 150);
+    go(sim, 'dog');
     command(sim, 'come dog');
-    walk(sim, 'z', -1.4);
-    walk(sim, 'x', -8);
-    walk(sim, 'z', 3);
-    until(sim, s => gardener(s).stage === 1);
+    go(sim, { x: 9, z: -21 });
+    until(sim, s => gardener(s).stage === 1, 15);
     bloom(sim);
     command(sim, 'pick yellow flower');
     command(sim, 'show scarecrow');
@@ -220,29 +215,19 @@ describe('cursed inhabitants', () => {
     command(sim, 'pick tomato');
     command(sim, 'pick carrot');
     command(sim, 'carry basket');
-    walk(sim, 'x', -8);
-    walk(sim, 'z', -1.4);
-    walk(sim, 'x', 0);
-    walk(sim, 'z', 2);
+    go(sim, 'kitchen');
     expect(command(sim, 'cook').rooms.kitchen.dish).toEqual(FAVORITE_SOUP);
     serve(sim);
     until(sim, s => s.rooms.puzzle.bigKey);
-    // Go around the chair between the stove and the doorway.
-    walk(sim, 'x', -1.1);
-    walk(sim, 'z', 1.6);
-    walk(sim, 'x', 0);
-    walk(sim, 'z', -1.4);
-    walk(sim, 'x', -8);
-    walk(sim, 'z', 2);
+    go(sim, 'greenhouse');
     command(sim, 'follow man');
-    walk(sim, 'z', -1.4);
-    walk(sim, 'x', 21.5);
-    until(sim, s => gardener(s).x >= 19);
+    go(sim, { x: 0, z: -2.2 });
+    until(sim, s => Math.hypot(gardener(s).x, gardener(s).z + 3.25) < 4, 30);
     command(sim, 'clear vines');
     until(sim, s => s.rooms.puzzle.vinesCleared);
     const end = command(sim, 'open gate');
     expect(end.rooms.puzzle).toMatchObject({ stairsOpen: true, escaped: false, read: [] });
-    expect(end.hidden.hallway).toEqual(['open']);
+    expect(end.hidden.hall).toEqual(['open']);
     expect(end.monster.state).toBe('resting');
     const events = sim.drainEvents();
     expect(events.some(e => e.cue === 'emerge')).toBe(true);
@@ -250,6 +235,6 @@ describe('cursed inhabitants', () => {
     sim.move(0, -1);
     sim.step(1);
     expect(sim.snapshot().lastRemark).toContain('くらくて');
-    expect(sim.snapshot().area).toBe('hallway');
+    expect(sim.snapshot().area).toBe('hall');
   });
 });

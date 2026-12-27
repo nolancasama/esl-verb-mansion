@@ -2,6 +2,7 @@ import { DOG_NEAR_SCARECROW, POT_COLORS, FAVORITE_FLOWER, FAVORITE_SOUP, INHABIT
 import { areaAt, OBJECTS, PHYSICS, type WorldObject } from '../data/world';
 import { distance, type Point } from './collision';
 import { routeBetween, walk } from './navigation';
+import { passableFor } from './deeds';
 import type { InhabitantView } from './contract';
 import type { RoomState } from './deeds';
 import type { Dog, NPC, SimEvent } from './simulation';
@@ -136,6 +137,8 @@ export class Inhabitants {
     if (v.id === 'gardener') {
       this.rooms.greenhouse.tomatoSick = false;
       this.rooms.greenhouse.tomato = 3;
+      // He also clears the thorns that grew over the glass door to the aquarium room.
+      if (!this.rooms.puzzle.shortcuts.includes('greenhouse-aquarium')) this.rooms.puzzle.shortcuts.push('greenhouse-aquarium');
       this.say(v.id, 'ありがとう！ トマトも げんきに なったよ。');
     } else {
       this.rooms.puzzle.bigKey = true;
@@ -145,10 +148,15 @@ export class Inhabitants {
     }
   }
 
+  /** A walking route through open doorways and around furniture. */
+  private route(from: Point, to: Point): Point[] { return routeBetween(from, to, passableFor(this.rooms), this.objects?.() ?? OBJECTS, 'gardener'); }
+  /** Live objects (set by the simulation), for routing around moved furniture. */
+  objects?: () => WorldObject[];
+
   private sendHome(r: Resident) {
     r.view.following = false;
     r.task = 'post';
-    r.trail = routeBetween(r.view, INHABITANTS.find(d => d.id === r.view.id)!.post);
+    r.trail = this.route(r.view, INHABITANTS.find(d => d.id === r.view.id)!.post);
   }
 
   caught() {
@@ -159,7 +167,7 @@ export class Inhabitants {
 
   canClearVines() {
     const g = this.gardener.view;
-    return g.form === 'restored' && g.area === 'hallway' && distance(g, vines) <= 4;
+    return g.form === 'restored' && g.area === 'hall' && distance(g, vines) <= 4;
   }
 
   clearVines() {
@@ -170,7 +178,7 @@ export class Inhabitants {
 
   /** A follower's route starts at the nearest doorway when the player is placed by a test. */
   relocate(player: Point) {
-    for (const r of this.residents) if (r.view.following) r.trail = routeBetween(r.view, player);
+    for (const r of this.residents) if (r.view.following) r.trail = this.route(r.view, player);
   }
 
   command(id: string, verb: string, player: Point) {
@@ -191,7 +199,7 @@ export class Inhabitants {
     } else if (verb === 'come' || verb === 'stay') {
       v.following = verb === 'come';
       r.task = null;
-      r.trail = v.following ? routeBetween(v, player) : [];
+      r.trail = v.following ? this.route(v, player) : [];
       v.clip = v.following ? 'walk' : 'idle';
       this.say(v.id, v.following ? 'いっしょに いこう！' : 'ここで まっているよ。');
     }
@@ -214,12 +222,12 @@ export class Inhabitants {
     const c = this.chef;
     if (c.view.form === 'cursed') {
       if (c.view.clip === 'sniff') {
-        walk(c.view, [{ x: -1.85, z: 4.9 }], 2, PHYSICS.tick);
+        walk(c.view, [{ x: -3.85, z: -16.1 }], 2, PHYSICS.tick);
         if (time >= c.until) c.view.clip = 'float';
       } else if (c.view.clip === 'taste' && time >= c.until) c.view.clip = 'sad';
       else if (c.view.clip === 'float') {
-        c.view.x = -1.45 + .25 * Math.sin(time);
-        c.view.z = 4.65 + .35 * Math.cos(time * .7);
+        c.view.x = -3.45 + .25 * Math.sin(time);
+        c.view.z = -16.35 + .35 * Math.cos(time * .7);
       }
     }
     for (const r of this.residents) {
@@ -259,7 +267,7 @@ export class Inhabitants {
       this.rooms.puzzle.vinesCleared = true;
       this.emit({ type: 'sound', cue: 'vines', target: 'vines' });
       r.task = null;
-      if (v.following) r.trail = routeBetween(v, player);
+      if (v.following) r.trail = this.route(v, player);
     }
   }
 

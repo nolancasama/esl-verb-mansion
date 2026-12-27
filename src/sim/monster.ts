@@ -1,12 +1,13 @@
 import { HIDING, type HidingDef } from '../data/hiding';
 import {
-  CELLAR_POINTS, DEFAULT_DIFFICULTY, FIRST_REST, HALL_LANE, MONSTER, NOISE,
+  CELLAR_POINTS, DEFAULT_DIFFICULTY, FIRST_REST, MONSTER, NOISE,
   PATROL_POINTS, SAFE_AREA, WAKE_AFTER, type MonsterTuning,
 } from '../data/monster';
-import { areaAt, doorPoints, PHYSICS, ROOMS, SIDE_ROOMS, type Area, type WorldObject } from '../data/world';
+import { AREAS, areaAt, PHYSICS, type Area, type WorldObject } from '../data/world';
+import { CONNECTIONS, doorPoint } from '../data/architecture';
 import { approachPath, clearAt, distance, type Point } from './collision';
 import type { Difficulty, MonsterState, MonsterView, PlayerHorror } from './contract';
-import { routeBetween, walk } from './navigation';
+import { doorwayRoute, neighbours, walk, type Passable } from './navigation';
 import type { SimEvent } from './simulation';
 
 export type MonsterDebug = 'wake' | 'rest' | (Point & { area: Area; facing?: number });
@@ -17,6 +18,8 @@ interface Frame {
   chapterEnded: boolean;
   typing: boolean;
   objects(): WorldObject[];
+  /** Doorways that are open now (locked shortcuts are not). */
+  open: Passable;
   events: SimEvent[];
   remark(text: string): void;
   respawn(): void;
@@ -26,7 +29,6 @@ const dt = PHYSICS.tick;
 const caughtSeconds = 2.5;
 const point = ({ x, z }: Point): Point => ({ x, z });
 const heading = (from: Point, to: Point) => Math.atan2(to.x - from.x, to.z - from.z);
-const hall = (x: number) => ({ x, z: HALL_LANE.z });
 
 /** Test the straight segment first. This also allows a moving target to be followed without rebuilding a grid each frame. */
 function clearLine(from: Point, to: Point, objects: WorldObject[]): boolean {
@@ -70,27 +72,22 @@ function localPath(from: Point, to: Point, objects: WorldObject[]): Point[] | nu
   return result;
 }
 
-/** Both hearing and walking use the same doorways. Only a doorway crossing can span two areas. */
-function route(from: Point, to: Point, objects: WorldObject[]): Point[] | null {
-  const a = areaAt(from.x, from.z), b = areaAt(to.x, to.z);
-  const stops = routeBetween(from, to);
-  if (a !== b) {
-    const start = a === 'hallway' ? from : doorPoints(a).outside;
-    const end = b === 'hallway' ? to : doorPoints(b).outside;
-    if (Math.abs(start.x - end.x) > 1) {
-      const lane = HALL_LANE.points.filter(x => x > Math.min(start.x, end.x) && x < Math.max(start.x, end.x));
-      if (start.x > end.x) lane.reverse();
-      stops.splice(a === 'hallway' ? 0 : 2, 0, hall(start.x), ...lane.map(hall), hall(end.x));
-    }
-  }
+/** Both hearing and walking use the same doorways: through open ones only, and never into the safe room. */
+function route(from: Point, to: Point, objects: WorldObject[], passable: Passable): Point[] | null {
+  const doors = doorwayRoute(from, to, k => k.monster !== false && passable(k));
+  if (!doors) return null;
   const result: Point[] = [];
-  let start = from;
-  for (const stop of stops) {
-    const leg = areaAt(start.x, start.z) === areaAt(stop.x, stop.z) ? localPath(start, stop, objects) : [stop];
+  let start = from, area = areaAt(from.x, from.z);
+  for (const k of doors) {
+    const next = k.a === area ? k.b : k.a, inside = doorPoint(k, area), beyond = doorPoint(k, next);
+    const leg = localPath(start, inside, objects);
     if (!leg) return null;
-    result.push(...leg);
-    start = stop;
+    result.push(...leg, beyond);
+    start = beyond; area = next;
   }
+  const last = localPath(start, to, objects);
+  if (!last) return null;
+  result.push(...last);
   return result;
 }
 
@@ -172,7 +169,7 @@ export class Monster {
     const m = this.view;
     if (m.area === SAFE_AREA || m.area !== areaAt(player.x, player.z)) return false;
     const d = distance(m, player);
-    if (d > this.tuning.sight || (m.area === 'hallway' && Math.abs(m.x - player.x) > 9)) return false;
+    if (d > this.tuning.sight) return false;
     return !d || Math.cos(heading(m, player) - m.facing) >= Math.cos(this.tuning.halfAngle);
   }
 
@@ -189,10 +186,8 @@ export class Monster {
     if (m.area === 'cellar') return 0;
     if (m.state === 'alert' || m.state === 'chase' || m.state === 'catching') return 4;
     const area = areaAt(player.x, player.z);
-    if (m.area === area) return area === 'hallway' && Math.abs(m.x - player.x) > 9 ? 1 : 3;
-    if (area === 'hallway' && Math.abs(player.x - ROOMS[m.area].x) <= 9) return 2;
-    if (m.area === 'hallway' && Math.abs(m.x - ROOMS[area].x) <= 9) return 2;
-    return 1;
+    if (m.area === area) return 3;
+    return neighbours(area).includes(m.area) ? 2 : 1;
   }
 
   listen(player: Point): { text: string; direction: string } {
@@ -206,7 +201,7 @@ export class Monster {
   }
 
   private planPatrol(player: Frame['player']): void {
-    const rooms: Area[] = SIDE_ROOMS.filter(area => area !== SAFE_AREA);
+    const rooms: Area[] = AREAS.filter(area => area !== SAFE_AREA && PATROL_POINTS[area]);
     const count = ++this.patrolCount;
     const playerArea = areaAt(player.x, player.z);
     // A different start and stride each visit, without a random source or sampling the player again en route.
@@ -225,7 +220,7 @@ export class Monster {
     for (const { cue, source } of this.noises) {
       if (this.heardCue === cue && this.view.interest && distance(this.view.interest, source) < .1) continue;
       if (distance(this.view, source) > NOISE[cue]) continue;
-      const path = route(this.view, source, objects);
+      const path = route(this.view, source, objects, this.passable);
       if (!path) continue;
       const length = path.reduce((sum, p, i) => sum + distance(i ? path[i - 1] : this.view, p), 0);
       if (length > NOISE[cue]) continue;
@@ -243,7 +238,7 @@ export class Monster {
     const blocked = this.path.length && !clearLine(m, this.path[0], objects);
     if (blocked || !this.goal || (this.replan <= 0 && distance(this.goal, to) > .08)) {
       this.goal = point(to);
-      this.path = route(m, to, objects) ?? [];
+      this.path = route(m, to, objects, this.passable) ?? [];
       this.replan = .15;
     }
     this.replan -= dt;
@@ -273,9 +268,12 @@ export class Monster {
       return;
     }
     m.suspects = null;
-    if (areaAt(player.x, player.z) === SAFE_AREA) {
+    if (areaAt(player.x, player.z) === SAFE_AREA && !this.safeDoor) {
+      // Stop at the safe room's nearest doorway, on its own side.
+      const doors = CONNECTIONS.filter(k => k.a === SAFE_AREA || k.b === SAFE_AREA);
+      const outside = doors.map(k => doorPoint(k, k.a === SAFE_AREA ? k.b : k.a)).sort((p, q) => distance(m, p) - distance(m, q))[0];
       this.safeDoor = true;
-      m.interest = doorPoints(SAFE_AREA).outside;
+      m.interest = outside;
     }
     if (this.safeDoor) {
       if (this.advance(m.interest!, speed, objects)) {
@@ -324,8 +322,10 @@ export class Monster {
     else m.clip = 'look';
   }
 
+  private passable: Passable = () => true;
   private update(frame: Frame): void {
     const m = this.view, player = frame.player, tuning = this.tuning;
+    this.passable = frame.open;
     this.timer -= dt;
     this.grace = Math.max(0, this.grace - dt);
     if (m.state === 'asleep') {
@@ -410,7 +410,7 @@ export class Monster {
     this.noises.length = 0;
     const inCellar = (m.state === 'emerging' || this.descending) && m.z < CELLAR_POINTS.door.z;
     if (m.state !== 'asleep' && m.state !== 'resting') m.area = inCellar ? 'cellar' : areaAt(m.x, m.z);
-    if (before === 'cellar' && m.area === 'hallway') frame.events.push({ type: 'monster', cue: 'emerge' });
+    if (before === 'cellar' && m.area === 'service') frame.events.push({ type: 'monster', cue: 'emerge' });
     if (before !== m.area && before === areaAt(frame.player.x, frame.player.z)) {
       this.typingUsed = 0;
       if (frame.player.hidden) {
