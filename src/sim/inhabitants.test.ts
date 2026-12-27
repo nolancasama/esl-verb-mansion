@@ -68,6 +68,12 @@ function serve(sim: Mansion) {
 }
 
 describe('cursed inhabitants', () => {
+  it('a bare "come" by the restored gardener calls him, not the dog that already follows', () => {
+    const sim = new Mansion();
+    restoreGardener(sim);
+    expect(sim.snapshot().dog.following).toBe(true);
+    expect(gardener(command(sim, 'come')).following).toBe(true);
+  });
   it('needs the dog and yellow flower, keeps failed offerings, and heals tomatoes only on restoration', () => {
     const sim = new Mansion();
     sim.place('greenhouse', -8, 2);

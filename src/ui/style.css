@@ -124,8 +124,8 @@ button[aria-expanded="true"] { background: #ffe4a8; }
 @keyframes veil-in { from { opacity: 0; } to { opacity: 1; } }
 #hide-veil::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 42%, #05030899 100%); }
 .hide-slats { background:
-  linear-gradient(90deg, #22150c 0 7%, transparent 7% 93%, #22150c 93%),
-  repeating-linear-gradient(176deg, #3a2414 0 4.2vh, #1c1009 4.2vh 4.9vh, transparent 4.9vh 7.4vh, #140b06 7.4vh 7.8vh); }
+  linear-gradient(90deg, #22150c 0 6%, #3a2414 6% 7%, transparent 7% 93%, #3a2414 93% 94%, #22150c 94%),
+  repeating-linear-gradient(174deg, transparent 0 9vh, #3a2414 9vh 10.4vh, #24160c 10.4vh 12.2vh, #120a05 12.2vh 12.8vh); }
 .hide-gap { background:
   linear-gradient(90deg, #1a110b 0 33%, #2d1d12 33% 35%, transparent 37% 63%, #2d1d12 65% 67%, #1a110b 67%),
   linear-gradient(180deg, #1a110b 0 4%, transparent 4% 96%, #1a110b 96%); }

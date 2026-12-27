@@ -219,6 +219,8 @@ export class Mansion {
     const candidates = objects.filter(o => {
       if (color && o.color !== color) return false;
       if (verb === 'join' || verb === 'listen') return o.capabilities.includes(definition.capability!);
+      // The dog already follows: a bare "come" is for the person standing here.
+      if (verb === 'come' && !noun && !this.selected && o.kind === 'dog' && this.dog.following && objects.some(p => p.kind === 'person' && p.capabilities.includes('follower'))) return false;
       return !['come', 'stay'].includes(verb) || !noun || o.capabilities.includes('follower');
     });
     const result = targetFor(definition, candidates, this.player, feedingDog ? 'bowl' : noun, feedingDog ? null : this.selected);

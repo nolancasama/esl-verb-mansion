@@ -40,7 +40,7 @@ interface MansionSeam {
   snapshot(): MansionSnapshot;
   place?(area: Area, x: number, z: number): void;
   step?(seconds: number): void;
-  monster?(command: "wake" | "rest" | { area: string; x: number; z: number }): void;
+  monster?(command: "wake" | "rest" | { area: string; x: number; z: number; facing?: number }): void;
 }
 declare global { interface Window { __mansion: MansionSeam } }
 

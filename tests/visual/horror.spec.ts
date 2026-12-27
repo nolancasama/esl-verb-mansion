@@ -20,7 +20,7 @@ async function settle(page: Page) {
   });
 }
 const step = (page: Page, seconds: number) => page.evaluate(s => window.__mansion.step?.(s), seconds);
-const monster = (page: Page, command: "wake" | "rest" | { area: string; x: number; z: number }) => page.evaluate(c => window.__mansion.monster?.(c), command);
+const monster = (page: Page, command: "wake" | "rest" | { area: string; x: number; z: number; facing?: number }) => page.evaluate(c => window.__mansion.monster?.(c), command);
 
 test("new furniture in every room, the sealed front door, cellar door and stair gate", async ({ page }) => {
   await boot(page);
@@ -45,7 +45,7 @@ test("the monster: in the hallway, in a room, noticing the player, and catching 
   await settle(page);
   await save(page, "monster-hallway");
   await place(page, "dog", 8, -5.0);
-  await monster(page, { area: "dog", x: 9.2, z: -8.3 });
+  await monster(page, { area: "dog", x: 9.2, z: -8.3, facing: -0.35 });
   await step(page, 0.2);
   await settle(page);
   await save(page, "monster-dog-room");
@@ -62,7 +62,7 @@ test("the monster: in the hallway, in a room, noticing the player, and catching 
 test("hiding views", async ({ page }) => {
   await boot(page, "gentle");
   const places: [string, Area, number, number][] = [
-    ["coat-closet", "hallway", -9.6, -1.5], ["study-desk", "study", -8.6, -7.6], ["sitting-curtain", "sitting", 2, -8.2], ["dog-cupboard", "dog", 9.6, -8.2],
+    ["coat-closet", "hallway", -9.6, -1.5], ["study-desk", "study", -8.6, -7.6], ["sitting-curtain", "sitting", 2.9, -7.6], ["dog-cupboard", "dog", 9.6, -8.2],
     ["storage-chest", "storage", 14.2, -8.0], ["greenhouse-bush", "greenhouse", -7, 2], ["kitchen-pantry", "kitchen", 1.6, 1.6], ["aquarium-locker", "aquarium", 6.2, 1.6], ["music-closet", "music", 16.8, 2],
   ];
   for (const [id, area, x, z] of places) {
@@ -86,8 +86,7 @@ test("restoring the gardener and the chef, and opening the stairs", async ({ pag
   // Bring the dog to the greenhouse.
   await place(page, "dog", 8, -5.4);
   await command(page, "come");
-  await leaveRoom(page, 0);
-  await moveAxis(page, "x", -8);
+  await leaveRoom(page, 8);
   await enterRoom(page, "greenhouse");
   await moveAxis(page, "z", 4);
   await step(page, 3);

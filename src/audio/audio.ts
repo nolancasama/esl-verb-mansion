@@ -139,7 +139,9 @@ export class MansionAudio {
     else if (cue === 'leave-area' || cue === 'lost' || cue === 'rest') this.notes([392, 330, 262], 'sine', 0.2, 0.035);
   }
   private thump(delay: number, level: number, frequency = 90): void {
-    const context = this.context!, start = context.currentTime + delay;
+    const context = this.context;
+    if (!context || context.state !== 'running') return;
+    const start = context.currentTime + delay;
     const oscillator = context.createOscillator(), gain = context.createGain();
     oscillator.frequency.setValueAtTime(frequency, start);
     oscillator.frequency.exponentialRampToValueAtTime(35, start + 0.16);

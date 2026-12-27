@@ -225,6 +225,14 @@ describe('the roaming monster', () => {
     expect(monster.caught).toBeNull();
   });
 
+  it('still notices a visible player on its way back to the cellar', () => {
+    const { monster, frame, until } = encounter('gentle');
+    monster.debug({ area: 'hallway', x: 17.5, z: -1.5, facing: -Math.PI / 2 });
+    Object.assign(frame.player, { x: 9.6, z: -1.5 });
+    until(() => monster.view.state === 'leaving', 8);
+    until(() => monster.view.state === 'alert', 8);
+  });
+
   it('keeps the reaction window and reports a timed catch before returning to the cellar', () => {
     const { monster, frame, step, until } = encounter('normal');
     monster.debug({ area: 'hallway', x: 10, z: -1.5, facing: Math.PI / 2 });

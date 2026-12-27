@@ -39,7 +39,7 @@ const obj = (id: string): WorldObject => OBJECTS.find(o => o.id === id)!;
 const smooth = (n: number) => { const t = Math.max(0, Math.min(1, n)); return t * t * (3 - 2 * t); };
 const H = {
   cloak: lambert(0x1e1828), cloakDark: lambert(0x120e19), limb: lambert(0x3a2f4a), void: new THREE.MeshBasicMaterial({ color: 0x050308 }),
-  eye: glow(0xffc444), eyeHalo: glow(0xffb03a, 0.32), aura: new THREE.MeshBasicMaterial({ color: 0x0c0812, transparent: true, opacity: 0.5, depthWrite: false }),
+  eye: glow(0xffc444), eyeHalo: glow(0xffb03a, 0.32), aura: new THREE.MeshBasicMaterial({ color: 0x0c0812, transparent: true, opacity: 0.42, depthWrite: false }),
   curse: glow(0xb067ff, 0.75), curseSoft: glow(0x9a4dff, 0.28), thorn: lambert(0x3d2a4f), vine: lambert(0x35503a), vineDark: lambert(0x253a2b),
   iron: lambert(0x2d3238), ironLight: lambert(0x4b535c), stone: lambert(0x9a948a), stoneDark: lambert(0x6e6a62), stairWood: lambert(0x7a5236),
   burlap: lambert(0xd9c08a), straw: lambert(0xe9c95a), hatStraw: lambert(0xd8b35c), patch: lambert(0x7d9c5a), stitch: lambert(0x4a3622),
@@ -166,7 +166,7 @@ export class MonsterRig {
   private alert = 0;
   constructor() {
     this.root.add(this.body);
-    this.aura = mesh(this.root, disc, H.aura, [0, 0.03, 0], [0.85, 1, 0.85]);
+    this.aura = mesh(this.root, disc, H.aura, [0, 0.03, 0], [0.62, 1, 0.55]);
     this.aura.renderOrder = 1;
     mesh(this.body, cone, H.cloak, [0, 0.82, 0], [0.95, 1.5, 0.8]);
     mesh(this.body, boxGeometry, H.cloak, [0, 1.55, -0.02], [0.62, 0.5, 0.42]);
@@ -459,6 +459,22 @@ export class HorrorProps {
     this.letter.rotation.y = 0.15;
     groups.get('dog')!.add(this.letter);
     for (const area of SIDE_ROOMS) this.eyeWalls.set(area, this.buildEyeWalls(area));
+    this.eyeWalls.set('hallway', this.buildHallEyeWalls());
+  }
+
+  /** The hallway through the eyes: its low south side becomes a full wall with the south doorways, and a ceiling. */
+  private buildHallEyeWalls(): THREE.Group {
+    const group = new THREE.Group(), b = new RoomBuilder(), top = 2.6;
+    const doors = SIDE_ROOMS.filter(a => ROOMS[a].side === 'south').map(a => ROOMS[a].x).sort((a, c) => a - c);
+    const edges = [HALL.minX, ...doors.flatMap(x => [x - 0.85, x + 0.85]), HALL.maxX];
+    for (let i = 0; i < edges.length; i += 2) b.box(materials.wall, [(edges[i] + edges[i + 1]) / 2, top / 2, HALL.maxZ], [edges[i + 1] - edges[i], top, 0.14]);
+    for (const x of doors) b.box(materials.wall, [x, (1.8 + top) / 2, HALL.maxZ], [1.7, top - 1.8, 0.14]);
+    b.box(materials.wall, [(HALL.minX + HALL.maxX) / 2, (2.2 + top) / 2, HALL.minZ], [HALL.maxX - HALL.minX, top - 2.2, 0.14]);
+    b.box(H.ceiling, [(HALL.minX + HALL.maxX) / 2, top + 0.05, (HALL.minZ + HALL.maxZ) / 2], [HALL.maxX - HALL.minX + 0.2, 0.1, 3.4]);
+    b.finish(group);
+    group.visible = false;
+    this.groups.get('hallway')!.add(group);
+    return group;
   }
 
   /** Full-height walls and a ceiling around a room, drawn only through the player's eyes, so first person feels enclosed. */
@@ -486,7 +502,7 @@ export class HorrorProps {
   update(v: HorrorView, dt: number, shown: (area: Area | 'cellar') => boolean, firstPerson: boolean) {
     const { time, rooms } = v, puzzle = rooms.puzzle;
     // Eye walls: only through the eyes, and only for the room the eyes are in.
-    for (const [area, group] of this.eyeWalls) group.visible = firstPerson && area === v.area;
+    for (const [area, group] of this.eyeWalls) group.visible = firstPerson && (area === v.area || (area === 'hallway' && shown('hallway')));
     // Monster
     const m = v.monster, rig = this.monster;
     rig.root.visible = !!m && m.area !== 'cellar' && shown(m.area) && m.state !== 'resting' && m.state !== 'asleep';

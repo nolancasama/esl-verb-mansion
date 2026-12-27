@@ -359,7 +359,7 @@ export class Monster {
     }
     const objects = frame.objects().filter(o => o.kind !== 'person');
     this.hear(objects);
-    if (['patrol', 'investigate', 'search'].includes(m.state) && this.grace <= 0) {
+    if (['patrol', 'investigate', 'search', 'leaving'].includes(m.state) && this.grace <= 0 && !this.safeDoor) {
       this.notice = !player.hidden && this.sees(player) ? this.notice + dt : 0;
       if (this.notice + 1e-9 >= tuning.notice) {
         this.change('alert', 'alert', tuning.alertPause);

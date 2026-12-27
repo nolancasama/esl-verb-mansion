@@ -33,8 +33,10 @@ export class HorrorHUD {
 
   constructor(root: HTMLElement, private hooks: HorrorHooks, initial: Difficulty) {
     const add = (html: string, parent: HTMLElement = root): HTMLElement => { const t = document.createElement('template'); t.innerHTML = html.trim(); const e = t.content.firstElementChild as HTMLElement; parent.append(e); return e; };
+    // Under the HUD: the frame of the hiding place and the vignette belong to the world, not to the panels.
     this.vignette = add(`<div id="threat-vignette" aria-hidden="true"></div>`);
     this.veil = add(`<div id="hide-veil" data-testid="hide-veil" aria-hidden="true" hidden></div>`);
+    root.prepend(this.vignette, this.veil);
     this.eye = add(`<div id="threat-eye" data-testid="threat-eye" role="status" aria-live="polite" hidden><span class="eye-icon" aria-hidden="true"><span class="lid"></span><span class="pupil"></span></span><span class="eye-text"></span></div>`);
     this.marker = add(`<div id="monster-marker" aria-hidden="true" hidden></div>`);
     this.listen = add(`<div id="listen-cue" data-testid="listen-cue" role="status" hidden><span class="ear">👂</span><span class="arrow"></span></div>`);
