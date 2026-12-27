@@ -18,6 +18,13 @@ describe("command parsing", () => {
     }
   });
   it.each([
+    ["hide under the desk", "hide", "desk"], ["hide in a closet", "hide", "closet"],
+    ["hide behind the curtain", "hide", "curtain"], ["give the ghost", "give", "ghost"],
+    ["follow the dog", "follow", "dog"], ["clear the vines", "clear", "vine"],
+    ["pick corn", "pick", "corn"], ["read the letter", "read", "letter"],
+    ["serve soup", "serve", "soup"], ["look at the basement door", "look", "cellar"],
+    ["get out", "come out", undefined], ["go out", "come out", undefined],
+    ["exit", "come out", undefined], ["leave", "come out", undefined],
     ["play ball", "play", "ball"], ["sit on chair", "sit", "chair"], ["feed the dog", "feed", "dog"],
     ["talk to dog", "talk", "dog"], ["feed dog food", "feed", "dog"], ["drink water", "drink", "water"],
     ["ＰＵＳＨ ｂｏｘ！", "push", "box"], ["want to climb up", "climb", undefined],
@@ -33,6 +40,14 @@ describe("command parsing", () => {
   });
   it.each([["clibm", "climb"], ["pussh", "push"], ["lisen", "listen"], ["gte", "get"]])("corrects %s", (input, verb) => {
     expect(parseCommand(input)).toEqual({ kind: "command", verb, corrected: verb });
+  });
+  it.each(["red", "blue", "yellow", "green", "white", "pink", "orange", "purple", "black", "brown"])("keeps %s as a color adjective", color => {
+    expect(parseCommand(`pick the ${color} flower`)).toEqual({ kind: "command", verb: "pick", noun: "flower", color });
+    expect(parseCommand(`pick ${color}`)).toEqual({ kind: "command", verb: "pick", color });
+  });
+  it("keeps colors separate from noun corrections and rejects two colors", () => {
+    expect(parseCommand("pick the yellow flowre")).toEqual({ kind: "command", verb: "pick", color: "yellow", noun: "flower", corrected: "flower" });
+    expect(parseCommand("pick yellow red flower")).toEqual({ kind: "too-complex" });
   });
   it("handles boundaries and safety", () => {
     expect(parseCommand("水")).toEqual({ kind: "japanese" });

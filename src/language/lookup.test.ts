@@ -3,7 +3,9 @@ import { lookupVerb } from "./lookup";
 
 describe("Japanese lookup", () => {
   it.each([
-    ["まぜる", "mix"], ["つける", "turn on"], ["見せる", "show"], ["そだてる", "grow"]
+    ["まぜる", "mix"], ["つける", "turn on"], ["見せる", "show"], ["そだてる", "grow"],
+    ["かくれる", "hide"], ["にげる", "run"], ["はしる", "run"], ["でる", "come out"],
+    ["あげる", "give"], ["ついていく", "follow"], ["とりのぞく", "clear"]
   ])("finds %s as %s", (input, verb) => {
     expect(lookupVerb(input).some(v => v.en === verb)).toBe(true);
   });

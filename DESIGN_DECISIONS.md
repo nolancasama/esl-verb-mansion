@@ -147,3 +147,9 @@ phases 2-3 kept as design in `SPEC.md`. Changes made while reviewing it:
 - **Warnings never rely on sound:** a threat indicator, a vignette, the dog growling, Japanese lines.
 - **Rejected for now:** time-slowing everywhere, a monster that can enter the safe room, losing an ally, and building the
   first floor or basement before the ground-floor loop has been played by students.
+- **Phase 1 simulation.** A bare pick prefers available produce or blooms. Named or selected plants still explain why
+  they cannot be picked. Dropping a flower restores its original bloom, even if the pot was replanted while carrying it.
+  The soup letter is a clue and students can discover the recipe by trying ingredients.
+- **Patrol and reactions.** Patrols rotate deterministically. A repeating noise at the same spot does not restart an
+  investigation. The alert pause gives the player time to react before a catch. Opening the gate ends patrols for this
+  chapter. An early command keeps its feedback when the opening slam plays.

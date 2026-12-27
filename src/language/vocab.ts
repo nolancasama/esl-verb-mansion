@@ -66,6 +66,12 @@ export const VERBS: readonly VerbEntry[] = [
     ]
   },
   {
+    "id": "clear",
+    "ja": "とりのぞく",
+    "jaAccepted": ["取り除く", "かたづける", "片付ける"],
+    "synonyms": ["cleared", "clearing"]
+  },
+  {
     "id": "climb",
     "ja": "のぼる",
     "jaAccepted": [
@@ -91,6 +97,12 @@ export const VERBS: readonly VerbEntry[] = [
       "come here",
       "came"
     ]
+  },
+  {
+    "id": "come out",
+    "ja": "でる",
+    "jaAccepted": ["出る", "そとにでる", "外に出る"],
+    "synonyms": ["get out", "go out", "exit", "leave"]
   },
   {
     "id": "cook",
@@ -224,6 +236,18 @@ export const VERBS: readonly VerbEntry[] = [
       "flew",
       "flown"
     ]
+  },
+  {
+    "id": "follow",
+    "ja": "ついていく",
+    "jaAccepted": ["ついてくる", "ついて来る", "ついて行く"],
+    "synonyms": ["followed", "following"]
+  },
+  {
+    "id": "give",
+    "ja": "あげる",
+    "jaAccepted": ["わたす", "渡す", "あたえる", "与える"],
+    "synonyms": ["gave", "given", "giving"]
   },
   {
     "id": "get",
@@ -507,7 +531,9 @@ export const VERBS: readonly VerbEntry[] = [
     "ja": "はしる",
     "jaAccepted": [
       "はしる",
-      "走る"
+      "走る",
+      "にげる",
+      "逃げる"
     ],
     "synonyms": [
       "ran",
@@ -1250,8 +1276,7 @@ export const NOUNS: readonly NounEntry[] = [
     "synonyms": [
       "doors",
       "front door",
-      "big door",
-      "closet"
+      "big door"
     ]
   },
   {
@@ -1343,8 +1368,6 @@ export const NOUNS: readonly NounEntry[] = [
       "notes",
       "paper",
       "papers",
-      "letter",
-      "letters",
       "memo",
       "message",
       "sign",
@@ -1631,8 +1654,7 @@ export const NOUNS: readonly NounEntry[] = [
       "dinner",
       "lunch",
       "breakfast",
-      "stew",
-      "soup"
+      "stew"
     ]
   },
   {
@@ -1648,7 +1670,97 @@ export const NOUNS: readonly NounEntry[] = [
   {
     "id": "cabinet",
     "ja": "たな",
-    "synonyms": ["cupboard"]
+    "synonyms": []
+  },
+  {
+    "id": "scarecrow",
+    "ja": "かかし",
+    "synonyms": ["scarecrows"]
+  },
+  {
+    "id": "ghost",
+    "ja": "おばけ",
+    "synonyms": ["ghosts"]
+  },
+  {
+    "id": "flower",
+    "ja": "花",
+    "synonyms": ["flowers"]
+  },
+  {
+    "id": "corn",
+    "ja": "コーン",
+    "synonyms": ["sweetcorn", "sweet corn"]
+  },
+  {
+    "id": "closet",
+    "ja": "クローゼット",
+    "synonyms": ["closets", "wardrobe"]
+  },
+  {
+    "id": "cupboard",
+    "ja": "とだな",
+    "synonyms": ["cupboards"]
+  },
+  {
+    "id": "curtain",
+    "ja": "カーテン",
+    "synonyms": ["curtains"]
+  },
+  {
+    "id": "bush",
+    "ja": "しげみ",
+    "synonyms": ["bushes"]
+  },
+  {
+    "id": "pantry",
+    "ja": "しょくりょうだな",
+    "synonyms": []
+  },
+  {
+    "id": "locker",
+    "ja": "ロッカー",
+    "synonyms": ["lockers"]
+  },
+  {
+    "id": "gate",
+    "ja": "もん",
+    "synonyms": ["gates", "stair gate"]
+  },
+  {
+    "id": "stairs",
+    "ja": "かいだん",
+    "synonyms": ["staircase", "stair", "steps"]
+  },
+  {
+    "id": "vine",
+    "ja": "つる",
+    "synonyms": ["vines"]
+  },
+  {
+    "id": "diary",
+    "ja": "日記",
+    "synonyms": ["diaries"]
+  },
+  {
+    "id": "letter",
+    "ja": "手紙",
+    "synonyms": ["letters"]
+  },
+  {
+    "id": "soup",
+    "ja": "スープ",
+    "synonyms": ["soups"]
+  },
+  {
+    "id": "cellar",
+    "ja": "ちかしつ",
+    "synonyms": ["basement", "cellar door", "basement door"]
+  },
+  {
+    "id": "monster",
+    "ja": "かいぶつ",
+    "synonyms": ["monsters"]
   }
 ];
 

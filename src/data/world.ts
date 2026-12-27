@@ -72,14 +72,14 @@ export const OBJECTS: readonly WorldObject[] = [
   object('box', 'box', 'storage', 14.4, -5.4, .9, .9, .9, ['movable', 'climbable', 'liftable']),
   object('platform', 'platform', 'storage', 17.2, -7.8, 1.8, 1.8, 1.8, ['climbable']),
   object('key', 'key', 'storage', 17, -7.35, .15, .3, 1.95, ['collectible']),
-  object('locked-door', 'door', 'hallway', 18.5, -2.85, .8, .2, 1.5, ['openable']),
+  object('locked-door', 'door', 'hallway', 18.5, -2.85, .8, .2, 1.5, ['openable', 'hideable'], { names: ['closet'] }),
   // Investigation puzzles: a stopped clock, the front door with a sign, and notes and locks around the house.
   object('clock', 'clock', 'hallway', 4, -2.78, .6, .4, 2, []),
   object('front-door', 'frontdoor', 'hallway', FRONT_DOOR.x, -2.94, FRONT_DOOR.width, .12, 2.1, [], { names: ['door'] }),
   object('door-sign', 'note', 'hallway', FRONT_DOOR.x + .32, -2.86, .3, .02, 1.5, [], { solid: false }),
   object('closet-note', 'note', 'hallway', 18.72, -2.88, .2, .04, .98, [], { solid: false }),
   // Study: a desk with a chair, a notebook, colored pencils, a workbook, and a bookshelf.
-  object('desk', 'desk', 'study', -8.9, -9.45, 1.9, .7, .76, []),
+  object('desk', 'desk', 'study', -8.9, -9.45, 1.9, .7, .76, ['hideable']),
   object('chair-study', 'chair', 'study', -8.9, -8.75, .55, .55, .48, ['sittable'], { facing: Math.PI }),
   object('notebook', 'notebook', 'study', -9.05, -9.3, .34, .26, .79, [], { solid: false, names: ['note'] }),
   object('study-note', 'note', 'study', -9.5, -9.9, .3, .04, 1.42, [], { solid: false }),
@@ -92,7 +92,7 @@ export const OBJECTS: readonly WorldObject[] = [
   // Aquarium: a tank against the east wall, a viewing bench, and a cabinet with fish food, a net and a sponge.
   object('aquarium', 'aquarium', 'aquarium', 10.95, 3.2, .9, 2.6, 1.45, [], { names: ['fish', 'water', 'fishfood', 'net', 'sponge', 'number', 'cup'] }), // "glass" is the cup noun
   object('bench', 'bench', 'aquarium', 8.6, 3.2, .5, 1.3, .42, ['sittable'], { facing: Math.PI / 2 }),
-  object('cabinet', 'cabinet', 'aquarium', 10.95, 5.1, .7, .7, .7, []),
+  object('cabinet', 'cabinet', 'aquarium', 10.95, 5.1, .7, .7, .7, [], { names: ['cupboard'] }),
   object('fishfood', 'fishfood', 'aquarium', 10.85, 5.0, .14, .14, .86, [], { solid: false }),
   object('net', 'net', 'aquarium', 11.15, 5.25, .3, .2, .78, [], { solid: false }),
   object('sponge', 'sponge', 'aquarium', 10.75, 5.3, .18, .12, .76, [], { solid: false }),
@@ -118,7 +118,7 @@ export const OBJECTS: readonly WorldObject[] = [
   object('mixing-bowl', 'mixing-bowl', 'kitchen', -3.05, 4.0, .85, 1.1, 1.0, [], { names: ['bowl'] }),
   object('stove', 'stove', 'kitchen', -3.05, 5.25, .85, 1.3, .9, []),
   object('kitchen-table', 'table', 'kitchen', 1.3, 3.6, 1.6, 1, .75, []),
-  object('plate', 'plate', 'kitchen', 1.75, 3.6, .3, .3, .8, [], { solid: false, names: ['meal', 'food'] }),
+  object('plate', 'plate', 'kitchen', 1.75, 3.6, .3, .3, .8, [], { solid: false, names: ['meal', 'food', 'soup'] }),
   object('cup', 'cup', 'kitchen', 1.9, 3.25, .14, .14, .88, [], { solid: false, names: ['water'] }),
   object('bread', 'bread', 'kitchen', .85, 3.6, .4, .3, .85, [], { solid: false }),
   object('chair-kitchen', 'chair', 'kitchen', 2.45, 3.6, .55, .55, .48, ['sittable'], { facing: -Math.PI / 2 }),

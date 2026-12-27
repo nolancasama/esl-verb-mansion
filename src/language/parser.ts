@@ -4,7 +4,8 @@ import type { ParseResult } from "./types";
 type Match = { id: string; spelling: string; length: number };
 const verbTerms = VERBS.flatMap(v => [v.id, ...v.synonyms].map(spelling => ({ id: v.id, spelling })));
 const nounTerms = NOUNS.flatMap(n => [n.id, ...n.synonyms].map(spelling => ({ id: n.id, spelling })));
-const fillers = new Set(["a", "an", "the", "my", "this", "that", "please", "to", "on", "onto", "in", "into", "at", "with", "for", "up", "down", "over", "off", "it", "i", "let's"]);
+const fillers = new Set(["a", "an", "the", "my", "this", "that", "please", "to", "on", "onto", "in", "into", "under", "behind", "at", "with", "for", "up", "down", "over", "off", "it", "i", "let's"]);
+const colors = new Set(["red", "blue", "yellow", "green", "white", "pink", "orange", "purple", "black", "brown"]);
 const stop = new Set("ist hike bike lake book cool ship skip pray fool food seat meat hat hot lick luck pick sell tell wall like take make cake bake cook look dog ball water walk talk ski sit hit sing swing".split(" "));
 
 function exact(words: string[], index: number, terms: typeof verbTerms): Match | undefined {
@@ -44,8 +45,13 @@ export function parseCommand(input: string): ParseResult {
   if (words.length > 6) return { kind: "too-complex" };
   // "want to" is introductory only when another verb actually follows.
   if (words[0] === "want" && words[1] === "to" && exact(words, 2, verbTerms)) words.splice(0, 2);
-  let verb: string | undefined, noun: string | undefined, corrected: string | undefined;
+  let verb: string | undefined, noun: string | undefined, color: string | undefined, corrected: string | undefined;
   for (let i = 0; i < words.length;) {
+    if (colors.has(words[i])) {
+      if (color && color !== words[i]) return { kind: "too-complex" };
+      color = words[i++];
+      continue;
+    }
     const v = exact(words, i, verbTerms), n = exact(words, i, nounTerms);
     if (v && !(verb && n)) {
       if (verb && verb !== v.id) return { kind: "too-complex" };
@@ -67,7 +73,8 @@ export function parseCommand(input: string): ParseResult {
   }
   // "turn the radio on": the particle may come after the object.
   if (verb === "turn" && (words.includes("on") || words.includes("off"))) verb = words.includes("on") ? "turn on" : "turn off";
-  if (verb) return { kind: "command", verb, ...(noun ? { noun } : {}), ...(corrected ? { corrected } : {}) };
+  if (verb) return { kind: "command", verb, ...(noun ? { noun } : {}), ...(color ? { color } : {}), ...(corrected ? { corrected } : {}) };
   if (noun) return { kind: "noun-only", noun };
+  if (color) return { kind: "unknown", word: color };
   return { kind: "empty" };
 }

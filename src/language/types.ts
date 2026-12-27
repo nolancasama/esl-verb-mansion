@@ -23,7 +23,7 @@ export interface NounEntry {
 
 export type ParseResult =
   /** A known verb, optionally with a known noun. `corrected` is set when a typo was fixed. */
-  | { kind: "command"; verb: string; noun?: string; corrected?: string }
+  | { kind: "command"; verb: string; noun?: string; color?: string; corrected?: string }
   /** Nothing typed. */
   | { kind: "empty" }
   /** Japanese text was typed (IME left on). */

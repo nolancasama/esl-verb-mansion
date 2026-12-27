@@ -1,23 +1,34 @@
 import type { Area, WorldObject } from '../data/world';
-import { LOCKS, READABLE_KINDS } from '../data/puzzles';
+import { FLOWER_NAMES, LOCKS, READABLE_KINDS, VIEWS } from '../data/puzzles';
+import { INGREDIENTS, POT_COLORS, type FlowerColor, type Ingredient } from '../data/inhabitants';
 
 /**
  * Deeds: data for the verbs of the newer rooms. A deed names the verb, the room, the kinds of thing it acts on,
  * where to stand, the animation, and what it changes in the persistent room state. The simulation runs them all
  * through one pipeline (target, eligibility, approach, timeline, effect, discovery).
  */
-export type Carried = 'picture' | 'basket' | 'meal' | null;
+export type Carried = 'picture' | 'basket' | 'meal' | 'flower' | null;
 export interface RoomState {
   carried: Carried;
+  carriedFlower: FlowerColor | null;
   /** The verb that picked the carried thing up. Only "carry" earns the basket's hidden discovery. */
   carriedVia: string | null;
   /** The sitting-room guest who was invited along. */
   invited: string | null;
   study: { lines: number; picture: 'none' | 'desk' | 'carried'; drawings: number; pinned: number };
   aquarium: { dirt: number; fedAt: number };
-  greenhouse: { tomato: number; carrot: number; trimmed: boolean; trimmedAt: number; pots: number[]; growPot: number; growAt: number; basket: number; basketHome: boolean; wateredAt: number; watered: string; regrowAt: number };
+  greenhouse: {
+    tomato: number; tomatoSick: boolean; carrot: number; corn: number;
+    trimmed: boolean; trimmedAt: number; pots: number[]; growPot: number; growAt: number;
+    basket: number; basketItems: Record<Ingredient, number>; basketHome: boolean;
+    wateredAt: number; watered: string; regrowAt: number;
+  };
   music: { radio: boolean };
-  kitchen: { veg: 'whole' | 'washed' | 'cut'; bowl: 'empty' | 'mixed'; bowlVeg: boolean; plate: 'clean' | 'cooked' | 'dirty' | 'carried'; juice: number; garden: number; mealGarden: boolean; fridgeAt: number };
+  kitchen: {
+    veg: 'whole' | 'washed' | 'cut'; bowl: 'empty' | 'mixed'; bowlVeg: boolean;
+    plate: 'clean' | 'cooked' | 'dirty' | 'carried'; juice: number; garden: number; mealGarden: boolean; fridgeAt: number;
+    ingredients: Ingredient[]; dish: Ingredient[];
+  };
   /** Investigation progress. Nothing here is ever taken away again, so a solved puzzle stays solved. */
   puzzle: {
     /** Documents read at least once, in order: the journal. */
@@ -28,16 +39,22 @@ export interface RoomState {
     opened: string[];
     bigKey: boolean;
     escaped: boolean;
+    vinesCleared: boolean;
+    stairsOpen: boolean;
   };
 }
 export const initialRooms = (): RoomState => ({
-  carried: null, carriedVia: null, invited: null,
+  carried: null, carriedFlower: null, carriedVia: null, invited: null,
   study: { lines: 0, picture: 'none', drawings: 0, pinned: 0 },
   aquarium: { dirt: 1, fedAt: -99 },
-  greenhouse: { tomato: 3, carrot: 3, trimmed: false, trimmedAt: -99, pots: [0, 0, 0], growPot: -1, growAt: -99, basket: 0, basketHome: true, wateredAt: -99, watered: '', regrowAt: 0 },
+  greenhouse: {
+    tomato: 0, tomatoSick: true, carrot: 3, corn: 3, trimmed: false, trimmedAt: -99,
+    pots: [0, 0, 0], growPot: -1, growAt: -99, basket: 0, basketItems: { tomato: 0, carrot: 0, corn: 0 },
+    basketHome: true, wateredAt: -99, watered: '', regrowAt: 0,
+  },
   music: { radio: false },
-  kitchen: { veg: 'whole', bowl: 'empty', bowlVeg: false, plate: 'clean', juice: 1, garden: 0, mealGarden: false, fridgeAt: -99 },
-  puzzle: { read: [], clues: [], opened: [], bigKey: false, escaped: false },
+  kitchen: { veg: 'whole', bowl: 'empty', bowlVeg: false, plate: 'clean', juice: 1, garden: 0, mealGarden: false, fridgeAt: -99, ingredients: [], dish: [] },
+  puzzle: { read: [], clues: [], opened: [], bigKey: false, escaped: false, vinesCleared: false, stairsOpen: false },
 });
 
 export interface DeedWorld {
@@ -47,6 +64,12 @@ export interface DeedWorld {
   effect(effect: string, target?: string): void;
   /** Make a guest react to the player: turn to them and play a clip until the deed ends. */
   guest(id: string, clip: string): void;
+  cooked(): void;
+  offerFlower(): void;
+  serveGhost(): void;
+  canClearVines(): boolean;
+  clearVines(): void;
+  chapterEnd(): void;
 }
 type Side = 'east' | 'west' | 'north' | 'south' | 'beside' | 'here';
 export interface Deed {
@@ -98,6 +121,31 @@ const KITCHEN_SEAT = { seat: 'chair-kitchen', stand: { x: 3.05, z: 3.6 } } as co
 const TABLE_SPOT = { x: 1.8, z: 2.85 };
 const handsFull = (w: DeedWorld): string | null => w.rooms.carried ? '手が、いっぱいだよ。' : null;
 const PICKUP_VERBS = ['carry', 'get', 'hold', 'grab', 'lift'];
+const VEGETABLE_NAMES: Record<Ingredient, string> = { carrot: 'にんじん', tomato: 'トマト', corn: 'コーン' };
+const MEAL_WORDS = ['meal', 'plate', 'food', 'soup'];
+
+/** Ingredients are kinds, while the basket and kitchen counters still count individual vegetables. */
+export function deliverBasket(rooms: RoomState): void {
+  const { greenhouse: g, kitchen: k } = rooms;
+  for (const kind of INGREDIENTS) {
+    if (g.basketItems[kind] && !k.ingredients.includes(kind)) k.ingredients.push(kind);
+    g.basketItems[kind] = 0;
+  }
+  k.garden += g.basket;
+  k.veg = 'whole';
+  g.basket = 0;
+  g.basketHome = true;
+  rooms.carried = null;
+  rooms.carriedVia = null;
+}
+
+export function regrowVegetables(rooms: RoomState, time: number): void {
+  const g = rooms.greenhouse;
+  if (!g.regrowAt || time < g.regrowAt) return;
+  const growing = INGREDIENTS.filter(kind => kind !== 'tomato' || !g.tomatoSick);
+  for (const kind of growing) if (g[kind] < 3) g[kind]++;
+  g.regrowAt = growing.some(kind => g[kind] < 3) ? time + 30 : 0;
+}
 
 export const DEEDS: readonly Deed[] = [
   // Study
@@ -127,7 +175,7 @@ export const DEEDS: readonly Deed[] = [
     apply: w => { w.rooms.aquarium.dirt = 0; }, line: w => w.rooms.aquarium.dirt > .1 ? 'きゅっきゅっ。ガラスがピカピカに！' : 'もっとピカピカに！' },
   { verb: 'catch', area: 'aquarium', kinds: ['aquarium'], side: 'west', clip: 'net', duration: 3.6, line: () => 'そっと、そっと……。はい、おかえり！' },
   // Greenhouse
-  { verb: 'water', area: 'greenhouse', kinds: ['tomato', 'carrot', 'pot'], side: { tomato: 'east', carrot: 'east', pot: 'west' }, clip: 'water', duration: 2.8, applyAt: .5,
+  { verb: 'water', area: 'greenhouse', kinds: ['tomato', 'carrot', 'corn', 'pot'], side: { tomato: 'east', carrot: 'east', corn: 'east', pot: 'west' }, clip: 'water', duration: 2.8, applyAt: .5,
     apply: (w, t) => {
       const g = w.rooms.greenhouse; g.wateredAt = w.time; g.watered = t!.id;
       if (t!.kind === 'pot') { const i = g.pots.indexOf(2); if (i >= 0) { g.pots[i] = 3; g.growPot = i; g.growAt = w.time; } }
@@ -138,10 +186,33 @@ export const DEEDS: readonly Deed[] = [
   { verb: 'cut', area: 'greenhouse', kinds: ['tomato', 'scissors'], side: 'east', clip: 'snip', duration: 2.8, applyAt: .5,
     apply: w => { w.rooms.greenhouse.trimmed = true; w.rooms.greenhouse.trimmedAt = w.time; },
     line: w => w.rooms.greenhouse.trimmed ? 'もう、すっきりしてるね。ちょきん。' : 'ちょきちょき。のびすぎた はっぱが、すっきり！' },
-  { verb: 'pick', area: 'greenhouse', kinds: ['tomato', 'carrot'], side: 'east', clip: 'pick', clips: { carrot: 'pull-carrot' }, duration: 2.4, applyAt: .45,
-    needs: (w, t) => t && w.rooms.greenhouse[t.kind as 'tomato' | 'carrot'] <= 0 ? 'いまは、とれるのが ないみたい。またあとで。' : w.rooms.carried && w.rooms.carried !== 'basket' ? '手が、いっぱいだよ。' : null,
-    apply: (w, t) => { const g = w.rooms.greenhouse; g[t!.kind as 'tomato' | 'carrot']--; g.basket++; if (!g.regrowAt || g.regrowAt < w.time) g.regrowAt = w.time + 30; },
-    line: (_w, t) => t?.kind === 'carrot' ? 'うんとこしょ！ にんじんが ぬけた！' : 'まっかな トマト、とれた！' },
+  { verb: 'pick', area: 'greenhouse', kinds: INGREDIENTS, side: 'east', clip: 'pick', clips: { carrot: 'pull-carrot' }, duration: 2.4, applyAt: .45,
+    needs: (w, t) => {
+      const g = w.rooms.greenhouse;
+      if (t?.kind === 'tomato' && g.tomatoSick) return 'しおれている……。';
+      if (t && !g[t.kind as Ingredient]) return 'いまは、とれるのが ないみたい。またあとで。';
+      return w.rooms.carried === 'basket' ? null : handsFull(w);
+    },
+    apply: (w, t) => {
+      const g = w.rooms.greenhouse, kind = t!.kind as Ingredient;
+      g[kind]--;
+      g.basketItems[kind]++;
+      g.basket++;
+      if (!g.regrowAt) g.regrowAt = w.time + 30;
+    },
+    line: (_w, t) => t?.kind === 'carrot' ? 'うんとこしょ！ にんじんが ぬけた！' : t?.kind === 'corn' ? 'コーンが とれた！' : 'まっかな トマト、とれた！' },
+  { verb: 'pick', area: 'greenhouse', kinds: ['flower'], stand: { x: -6.25, z: 3 }, clip: 'pick', duration: 2.4, applyAt: .45,
+    needs: handsFull,
+    apply: (w, t) => {
+      const color = t!.color as FlowerColor;
+      w.rooms.greenhouse.pots[POT_COLORS.indexOf(color)] = 0;
+      w.rooms.carried = 'flower';
+      w.rooms.carriedFlower = color;
+      w.rooms.carriedVia = 'pick';
+    },
+    line: (_w, t) => FLOWER_NAMES[t!.color as FlowerColor] + ' 花を つんだよ。' },
+  { verb: 'show', area: 'greenhouse', kinds: ['scarecrow'], about: ['flower'], side: 'beside', clip: 'show', duration: 2.4, credit: null,
+    when: w => w.rooms.carried === 'flower', apply: w => w.offerFlower() },
   { verb: 'carry', area: 'greenhouse', kinds: ['basket'], side: 'east', clip: 'lift-basket', duration: 1.6, credit: null,
     needs: w => handsFull(w) ?? (w.rooms.greenhouse.basket ? null : 'からっぽのかごを はこんでも、しかたないね。'),
     apply: w => { w.rooms.carried = 'basket'; w.rooms.carriedVia = 'carry'; w.rooms.greenhouse.basketHome = false; }, line: () => 'よいしょ。どこへ もっていこうかな？' },
@@ -158,7 +229,7 @@ export const DEEDS: readonly Deed[] = [
   { verb: 'play', area: 'music', kinds: ['guitar'], side: 'east', clip: 'guitar', duration: 3.4, cue: 'guitar', line: () => 'ジャカジャーン♪' },
   { verb: 'play', area: 'music', kinds: ['drum'], side: 'west', clip: 'drum', duration: 3, cue: 'drum', line: () => 'ドンドコ ドン！' },
   { verb: 'invite', area: 'sitting', kinds: ['person'], side: 'beside', clip: 'come', duration: 2, credit: null,
-    needs: w => w.rooms.invited ? 'もう、ひとり ついてきてくれているよ。' : null,
+    needs: (w, t) => w.rooms.invited ? 'もう、ひとり ついてきてくれているよ。' : t?.id.startsWith('npc-') ? null : '子どもたちを さそってみよう。',
     apply: (w, t) => { w.rooms.invited = t!.id; w.guest(t!.id, 'join'); w.say('いいよ！ どこへ いくの？', t!.id); } },
   // Kitchen
   { verb: 'wash', area: 'kitchen', kinds: ['sink', 'plate', 'board'], stand: { x: -2.27, z: 1.55 }, clip: 'wash', duration: 3,
@@ -171,8 +242,23 @@ export const DEEDS: readonly Deed[] = [
   { verb: 'cook', area: 'kitchen', kinds: ['stove'], side: 'east', clip: 'cook', duration: 4.8, applyAt: .58,
     travel: { ...TABLE_SPOT, from: .6, to: .92, facing: 0 },
     needs: handsFull,
-    apply: w => { const k = w.rooms.kitchen; k.plate = 'cooked'; k.mealGarden = k.garden > 0; k.garden = 0; k.bowl = 'empty'; k.bowlVeg = false; },
-    line: w => w.rooms.kitchen.garden ? 'ジュージュー！ とれたて やさいの りょうり、できあがり！' : 'ジュージュー！ いいにおい……できあがり！' },
+    apply: w => {
+      const k = w.rooms.kitchen;
+      k.plate = 'cooked';
+      k.dish = k.ingredients.sort();
+      k.ingredients = [];
+      k.mealGarden = k.garden > 0;
+      k.garden = 0;
+      k.bowl = 'empty';
+      k.bowlVeg = false;
+      w.cooked();
+    },
+    line: w => {
+      const ingredients = w.rooms.kitchen.ingredients;
+      if (!ingredients.length) return 'ジュージュー！ いいにおい……できあがり！';
+      const names = INGREDIENTS.filter(kind => ingredients.includes(kind)).map(kind => VEGETABLE_NAMES[kind]);
+      return names.join('と ') + 'の スープが できた！';
+    } },
   { verb: 'eat', area: 'kitchen', kinds: ['plate', 'bread', 'table', 'chair'], ...KITCHEN_SEAT, clip: 'eat-seat', duration: 3.2, applyAt: .75,
     apply: w => { if (w.rooms.kitchen.plate === 'cooked') w.rooms.kitchen.plate = 'dirty'; },
     line: w => w.rooms.kitchen.plate === 'cooked' ? 'もぐもぐ……おいしい！ ぜんぶ食べちゃった。' : 'パンを もぐもぐ。おいしい！' },
@@ -183,12 +269,21 @@ export const DEEDS: readonly Deed[] = [
   { verb: 'serve', area: 'kitchen', kinds: ['plate', 'table'], stand: TABLE_SPOT, clip: 'reach', duration: 1.4, credit: null,
     when: w => w.rooms.kitchen.plate === 'cooked', needs: handsFull,
     apply: w => { w.rooms.kitchen.plate = 'carried'; w.rooms.carried = 'meal'; w.rooms.carriedVia = 'serve'; }, line: () => 'だれに 出そうかな？' },
-  { verb: 'serve', area: 'any', kinds: ['person'], about: ['meal', 'plate', 'food'], side: 'beside', clip: 'serve', duration: 3.4, credit: 'kitchen',
+  ...['serve', 'show'].map((verb): Deed => ({
+    verb, area: 'any', kinds: ['person', 'ghost'], about: MEAL_WORDS, side: 'beside', clip: 'serve', duration: 3.4, credit: 'kitchen',
     when: w => w.rooms.carried === 'meal',
     apply: (w, t) => {
-      w.guest(t!.id, 'eat'); w.say('いただきます！ ……おいしい！', t!.id); w.effect('heart', t!.id);
-      w.rooms.carried = null; w.rooms.carriedVia = null; w.rooms.kitchen.plate = 'dirty';
-    } },
+      w.rooms.carried = null;
+      w.rooms.carriedVia = null;
+      w.rooms.kitchen.plate = 'dirty';
+      if (t!.kind === 'ghost') w.serveGhost();
+      else {
+        w.guest(t!.id, 'eat');
+        w.say('いただきます！ ……おいしい！', t!.id);
+        w.effect('heart', t!.id);
+      }
+    },
+  })),
   // Investigation. Look at anything; read notes and books; turn the dials of a combination lock.
   // The player walks over, then the camera moves to their eyes (see Mansion.beginInspect).
   { verb: 'look', area: 'any', kinds: ['*'], near: 2, inspect: 'look', clip: 'peer', duration: .9 },
@@ -197,15 +292,27 @@ export const DEEDS: readonly Deed[] = [
     verb, area: lock.area, kinds: [lock.id], inspect: 'lock', clip: 'reach', duration: .8, credit: null,
     needs: w => w.rooms.puzzle.opened.includes(lock.id) ? 'もう、あいているよ。' : null,
   }))),
-  // The big key in the opened safe. Small enough to take with full hands.
-  ...['get', 'grab', 'hold', 'carry'].map((verb): Deed => ({
-    verb, area: 'dog', kinds: ['key'], stand: { x: 5.5, z: -8.2 }, facing: Math.PI, clip: 'reach', duration: 1.4, credit: null,
-    apply: w => { w.rooms.puzzle.bigKey = true; w.say('<ruby>大<rt>おお</rt></ruby>きな カギを 手に入れた！'); },
+  // The sealed entrance and the two obstacles at the stairs.
+  { verb: 'open', area: 'hallway', kinds: ['frontdoor'], range: 3.5, clip: 'reach', duration: 2.2, credit: null,
+    needs: () => 'びくとも しない……。ふしぎな ちからで とじられている。' },
+  ...['cut', 'pull', 'pick', 'clear'].map((verb): Deed => ({
+    verb, area: 'hallway', kinds: ['vine'], stand: VIEWS.vines.stand, clip: 'reach', duration: 1.4, credit: null,
+    needs: w => w.canClearVines() ? null : 'かたくて きれない……。すぐに のびてくる。',
+    apply: w => w.clearVines(),
   })),
-  // The way out. Only near the front door, so "open door" by the closet still means the closet.
-  { verb: 'open', area: 'hallway', kinds: ['frontdoor'], range: 3.5, stand: { x: -4, z: -2.4 }, facing: Math.PI, clip: 'reach', duration: 2.2, applyAt: .55, credit: 'hallway',
-    needs: w => w.rooms.puzzle.escaped ? 'もう、あいているよ。' : w.rooms.puzzle.bigKey ? null : 'ガチャガチャ……。<ruby>大<rt>おお</rt></ruby>きな カギあなだ。',
-    apply: w => { w.rooms.puzzle.escaped = true; w.effect('escape', 'front-door'); }, line: w => w.rooms.puzzle.bigKey ? '<ruby>大<rt>おお</rt></ruby>きな カギを さしこんで……カチャッ！' : null },
+  { verb: 'open', area: 'hallway', kinds: ['gate'], stand: VIEWS['stair-gate'].stand, clip: 'reach', duration: 2.2, applyAt: .55, cue: 'stair-gate',
+    needs: w => {
+      const puzzle = w.rooms.puzzle;
+      if (puzzle.stairsOpen) return 'もう、あいているよ。';
+      if (!puzzle.vinesCleared) return 'つるが じゃまで あかない。';
+      return puzzle.bigKey ? null : 'カギが かかっている。';
+    },
+    apply: w => {
+      w.rooms.puzzle.stairsOpen = true;
+      w.chapterEnd();
+      w.effect('chapter-end');
+    },
+    line: () => 'カチャッ！ もんが あいた！' },
   // Putting a carried thing back.
   { verb: 'drop', area: 'any', kinds: [], clip: 'reach', duration: 1.3, credit: null, when: w => !!w.rooms.carried,
     apply: w => putBack(w.rooms), line: () => 'もとのばしょに、もどしておこう。' },
@@ -226,6 +333,8 @@ export function putBack(rooms: RoomState): void {
   if (rooms.carried === 'picture') rooms.study.picture = 'desk';
   if (rooms.carried === 'basket') rooms.greenhouse.basketHome = true;
   if (rooms.carried === 'meal') rooms.kitchen.plate = 'cooked';
+  if (rooms.carriedFlower) rooms.greenhouse.pots[POT_COLORS.indexOf(rooms.carriedFlower)] = 3;
+  rooms.carriedFlower = null;
   rooms.carried = null; rooms.carriedVia = null;
 }
 
@@ -234,6 +343,8 @@ export function present(o: WorldObject, rooms: RoomState): boolean {
   if (o.id === 'drawing') return rooms.study.picture === 'desk';
   if (o.id === 'basket') return rooms.greenhouse.basketHome;
   if (o.id === 'chest-note') return rooms.puzzle.opened.includes('chest');
-  if (o.id === 'big-key') return rooms.puzzle.opened.includes('safe') && !rooms.puzzle.bigKey;
+  if (o.id === 'safe-letter') return rooms.puzzle.opened.includes('safe');
+  if (o.id === 'vines') return !rooms.puzzle.vinesCleared;
+  if (o.kind === 'flower') return rooms.greenhouse.pots[POT_COLORS.indexOf(o.color as FlowerColor)] === 3;
   return true;
 }

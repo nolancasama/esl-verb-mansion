@@ -129,14 +129,30 @@ describe('new room discoveries', () => {
     expect(sim.snapshot().timeline).toBeNull();
     expect(clearAt(p.x, p.z, 0, sim.objects())).toBe(true);
   });
-  it('runs out of ripe vegetables, then they ripen again', () => {
+  it.each(['carrot', 'corn'] as const)('runs out of %s, then it ripens again while the tomato is still sick', kind => {
     const sim = new Mansion(); place(sim, 'greenhouse');
-    for (let i = 0; i < 3; i++) command(sim, 'pick tomato', 4);
-    const empty = command(sim, 'pick tomato', 4);
-    expect(empty.rooms.greenhouse.tomato).toBe(0);
+    expect(command(sim, 'pick tomato', 4).lastRemark).toContain('しおれて');
+    for (let i = 0; i < 3; i++) command(sim, 'pick ' + kind, 6);
+    const empty = command(sim, 'pick ' + kind, 4);
+    expect(empty.rooms.greenhouse[kind]).toBe(0);
     expect(empty.lastResponseKind).toBe('refused');
     sim.step(31);
-    expect(sim.snapshot().rooms.greenhouse.tomato).toBeGreaterThan(0);
+    expect(sim.snapshot().rooms.greenhouse[kind]).toBeGreaterThan(0);
+    expect(sim.snapshot().rooms.greenhouse.tomato).toBe(0);
+    expect(sim.snapshot().rooms.greenhouse.basketItems).toEqual({ tomato: 0, carrot: 0, corn: 0, [kind]: 3 });
+  });
+  it('regrows a picked flower and returns a dropped flower to its own pot', () => {
+    const sim = new Mansion(); place(sim, 'greenhouse');
+    command(sim, 'grow'); command(sim, 'water pots');
+    const picked = command(sim, 'pick the red flower');
+    expect(picked.rooms).toMatchObject({ carried: 'flower', carriedFlower: 'red', greenhouse: { pots: [0, 0, 0] } });
+    expect(picked.discoveries.greenhouse).toContain('pick');
+    expect(sim.objects().some(o => o.id === 'flower-0')).toBe(false);
+    expect(command(sim, 'drop').rooms.greenhouse.pots).toEqual([3, 0, 0]);
+    expect(sim.objects().some(o => o.id === 'flower-0')).toBe(true);
+    command(sim, 'pick flower');
+    command(sim, 'grow');
+    expect(command(sim, 'water pots').rooms.greenhouse.pots).toEqual([3, 0, 0]);
   });
 });
 
@@ -156,7 +172,7 @@ describe('cross-room hidden discoveries', () => {
   });
   it('carries the harvest to the kitchen, where it can be cooked', () => {
     const sim = new Mansion(); place(sim, 'greenhouse');
-    command(sim, 'pick tomato'); command(sim, 'pick carrot');
+    command(sim, 'pick corn'); command(sim, 'pick carrot');
     const lifted = command(sim, 'carry the basket');
     expect(lifted.rooms.carried).toBe('basket');
     expect(lifted.hidden.greenhouse).toEqual([]);
@@ -164,12 +180,15 @@ describe('cross-room hidden discoveries', () => {
     const state = sim.snapshot();
     expect(state.hidden.greenhouse).toEqual(['carry']);
     expect(state.rooms.kitchen.garden).toBe(2);
+    expect(state.rooms.greenhouse.basketItems).toEqual({ tomato: 0, carrot: 0, corn: 0 });
     expect(state.rooms.carried).toBeNull();
-    expect(command(sim, 'cook').rooms.kitchen.mealGarden).toBe(true);
+    const cooked = command(sim, 'cook');
+    expect(cooked.rooms.kitchen).toMatchObject({ mealGarden: true, dish: ['carrot', 'corn'], ingredients: [] });
+    expect(cooked.lastRemark).toContain('にんじんと コーンの スープ');
   });
   it('does not award carry for another way of picking the basket up', () => {
     const sim = new Mansion(); place(sim, 'greenhouse');
-    command(sim, 'pick tomato'); command(sim, 'get basket');
+    command(sim, 'pick carrot'); command(sim, 'get basket');
     walkTo(sim, 'kitchen');
     expect(sim.snapshot().hidden.greenhouse).toEqual([]);
     expect(sim.snapshot().rooms.kitchen.garden).toBe(1);

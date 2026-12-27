@@ -21,14 +21,14 @@ export const ACTIONS: Readonly<Record<string, ActionDefinition>> = {
   lift: { capability: 'liftable', duration: 1.7, clip: 'lift', approach: true },
   kick: { duration: 1.3, approach: true }, hit: { duration: 1.3, clip: 'kick', approach: true },
   dance: { duration: 2 }, sing: { duration: 2 }, fly: { duration: 1.8 },
-  run: { duration: 1.6 }, walk: { duration: 1.6 }, jog: { duration: 1.6 },
+walk: { duration: 1.6 }, jog: { duration: 1.6 },
   look: { duration: 1.3 }, think: { duration: 1.8 }, wait: { duration: 1.3 },
   stand: { duration: 1 }, turn: { duration: 1.2 }, swim: { duration: 2 },
-  hide: { duration: 1.7 }, crawl: { duration: 1.8 }, read: { duration: 1.8 }, study: { duration: 1.8 },
+crawl: { duration: 1.8 }, read: { duration: 1.8 }, study: { duration: 1.8 },
 };
 
 /** Verbs that mean the same deed here, so both words earn the same response. */
-export const ALIASES: Readonly<Record<string, string>> = { speak: 'talk', see: 'look', count: 'look', check: 'look' };
+export const ALIASES: Readonly<Record<string, string>> = { speak: 'talk', see: 'look', count: 'look', check: 'look', give: 'show', follow: 'come' };
 /**
  * Body language for a known verb that has nothing suitable to act on. The remark supplies the joke.
  * `fun` marks harmless deeds that really happen; everything else counts as an impossible request.

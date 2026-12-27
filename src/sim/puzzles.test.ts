@@ -57,7 +57,7 @@ describe('puzzle data agrees with the world', () => {
       expect(OBJECTS.some(o => o.id === id), id).toBe(true);
       expect(DOCUMENTS[doc], doc).toBeTruthy();
     }
-    const solidNow = OBJECTS.filter(o => !['chest-note', 'big-key', 'closet-note'].includes(o.id));
+    const solidNow = OBJECTS.filter(o => !['chest-note', 'safe-letter', 'closet-note'].includes(o.id));
     for (const [id, view] of Object.entries(VIEWS)) {
       const object = OBJECTS.find(o => o.id === id)!;
       expect(object, id).toBeTruthy();
@@ -119,7 +119,7 @@ describe('first-person investigation', () => {
     expect(sim.snapshot().inspect).toBeNull();
   });
   it('a bare look is about something close; with nothing close it is a look around', () => {
-    const sim = new Mansion(); place(sim, 'hallway', 10, -1.4);
+    const sim = new Mansion(); place(sim, 'hallway', 9, -1.4);
     expect(command(sim, 'look').inspect).toBeNull();
     place(sim, 'hallway', 4, -1.6);
     expect(command(sim, 'look').inspect).toMatchObject({ target: 'clock' });
@@ -170,13 +170,15 @@ describe('combination locks', () => {
   });
 });
 
-describe('the escape, start to finish', () => {
-  it('note, key, closet, aquarium, chest, clues, safe, big key, front door', () => {
+describe('the clue chain, start to finish', () => {
+  it('note, key, closet, aquarium, chest, clues, safe, soup letter', () => {
     const sim = new Mansion();
+    sim.setDifficulty('off');
     place(sim, 'hallway', -4, -1.4);
     let state = command(sim, 'open the front door');
     expect(state.lastResponseKind).toBe('refused');
     expect(state.rooms.puzzle.escaped).toBe(false);
+    expect(state.hidden.hallway).toEqual([]);
     expect(command(sim, 'read the sign').inspect?.doc).toBe('door-sign');
     place(sim, 'study'); command(sim, 'read the note');
     solveKey(sim);
@@ -189,29 +191,39 @@ describe('the escape, start to finish', () => {
     place(sim, 'music'); command(sim, 'open chest');
     expect(dial(sim, 'chest', AQUARIUM_DIGITS.join(''))).toBe(true);
     command(sim, 'read the note');
-    place(sim, 'dog'); command(sim, 'open the safe');
+    place(sim, 'dog');
+    expect(command(sim, 'read letter').inspect).toBeNull();
+    command(sim, 'open the safe');
     expect(dial(sim, 'safe', LOCKS.safe.code)).toBe(true);
     sim.endInspect();
-    state = command(sim, 'get the key');
-    expect(state.rooms.puzzle.bigKey).toBe(true);
+    state = command(sim, 'read the letter');
+    expect(state.inspect).toMatchObject({ mode: 'read', target: 'safe-letter', doc: 'soup-letter' });
+    expect(state.rooms.puzzle.bigKey).toBe(false);
     expect(state.key.held).toBe(true);
     place(sim, 'hallway', -4, -1.4);
     sim.drainEvents();
     state = command(sim, 'open door');
-    expect(state.rooms.puzzle.escaped).toBe(true);
-    expect(sim.drainEvents().some(e => e.type === 'effect' && e.effect === 'escape')).toBe(true);
+    expect(state.rooms.puzzle.escaped).toBe(false);
+    expect(sim.drainEvents().some(e => e.type === 'effect' && e.effect === 'chapter-end')).toBe(false);
     expect(state.hidden.hallway).toEqual(['open']);
-    expect(state.rooms.puzzle.read).toEqual(['door-sign', 'study-note', 'fish-note', 'clock-note']);
+    expect(state.rooms.puzzle.read).toEqual(['door-sign', 'study-note', 'fish-note', 'clock-note', 'soup-letter']);
     expect(state.rooms.puzzle.clues).toEqual(['aquarium-numbers']);
   });
   it('clues can be used out of order: the safe opens without reading anything', () => {
     const sim = new Mansion(); place(sim, 'dog'); command(sim, 'open safe');
     expect(dial(sim, 'safe', LOCKS.safe.code)).toBe(true);
     sim.endInspect();
-    expect(command(sim, 'get key').rooms.puzzle.bigKey).toBe(true);
-    // Nothing is consumed or lost: the key stays, the safe stays open, the key cannot be taken twice.
-    expect(command(sim, 'get key').rooms.puzzle.bigKey).toBe(true);
+    expect(command(sim, 'get key').rooms.puzzle.bigKey).toBe(false);
+    expect(command(sim, 'read letter').inspect?.doc).toBe('soup-letter');
+    expect(command(sim, 'read letter').rooms.puzzle.read).toEqual(['soup-letter']);
     expect(sim.snapshot().rooms.puzzle.opened).toEqual(['safe']);
+  });
+  it('reads the dog-room diary independently of the safe', () => {
+    const sim = new Mansion(); place(sim, 'dog');
+    const state = command(sim, 'read diary');
+    expect(state.inspect?.doc).toBe('diary');
+    expect(state.rooms.puzzle.opened).toEqual([]);
+    expect(state.rooms.puzzle.read).toEqual(['diary']);
   });
   it('"open door" by the closet still means the closet, not the far front door', () => {
     const sim = new Mansion(); place(sim, 'hallway', 18.5, -1.4);

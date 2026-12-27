@@ -73,6 +73,10 @@ function assertSafe(sim: Mansion, label: string) {
   expect(state.player.y, label).toBeGreaterThanOrEqual(0);
   // A seated pose intentionally occupies its chair; standing must restore ordinary collision clearance.
   if (state.player.clip === 'sit') command(sim, 'stand');
+  if (state.player.hidden) {
+    expect(state.inspect?.mode).toBe('hide');
+    sim.endInspect();
+  }
   const standing = sim.snapshot().player;
   expect(clearAt(standing.x, standing.z, standing.y, sim.objects()), label).toBe(true);
 }
@@ -80,11 +84,13 @@ function assertSafe(sim: Mansion, label: string) {
 describe('headless fixed-step world and discovery pipeline', () => {
   it('uses the same fixed 60 Hz movement for chunked and individual steps', () => {
     const a = new Mansion(), b = new Mansion();
+    expect(a.snapshot().player).toMatchObject({ x: -4, z: -1.8, facing: 0 });
     a.move(1, 0); b.move(1, 0);
     a.step(1);
     for (let i = 0; i < 60; i++) b.step(tick);
     expect(a.snapshot()).toEqual(b.snapshot());
-    expect(a.snapshot().player.x).toBeCloseTo(PHYSICS.speed, 6);
+    expect(a.snapshot().player.x).toBeCloseTo(-4 + PHYSICS.speed, 6);
+    expect(a.drainEvents()).toContainEqual({ type: 'effect', effect: 'seal', target: 'front-door' });
     expect(Object.values(NORMAL).flat()).toHaveLength(37);
   });
 
@@ -256,13 +262,14 @@ describe('movable box and real height puzzle', () => {
   it('can rescue a box from a corner by pulling from its accessible faces', () => {
     const sim = new Mansion();
     for (let i = 0; i < 4; i++) boxAction(sim, 'x', -1);
-    for (let i = 0; i < 8; i++) boxAction(sim, 'z', -1);
+    // The storage chest occupies the northwest corner. Use the two clear walls to the southwest.
+    for (let i = 0; i < 4; i++) boxAction(sim, 'z', 1);
     const corner = sim.snapshot().box;
-    expect(corner.x).toBeLessThan(13.01); expect(corner.z).toBeLessThan(-9.5);
+    expect(corner.x).toBeLessThan(13.01); expect(corner.z).toBeGreaterThan(-3.5);
     boxAction(sim, 'x', 1, 'pull');
-    boxAction(sim, 'z', 1, 'pull');
+    boxAction(sim, 'z', -1, 'pull');
     expect(sim.snapshot().box.x).toBeGreaterThan(corner.x + .5);
-    expect(sim.snapshot().box.z).toBeGreaterThan(corner.z + .5);
+    expect(sim.snapshot().box.z).toBeLessThan(corner.z - .5);
     assertSafe(sim, 'two-face corner rescue');
   });
 
@@ -383,7 +390,10 @@ describe('hidden discoveries and every recognised word', () => {
   for (const area of areas) {
     it.each(VERBS.map(verb => verb.id))(`${area}: %s responds and settles safely within eight seconds`, verb => {
       const sim = new Mansion(); place(sim, area);
+      // Start the hiding approach within walking distance of the unlocked coat closet.
+      if (area === 'hallway' && verb === 'hide') sim.place('hallway', -4, -1.8);
       const state = command(sim, verb);
+      if (verb === 'hide') expect(state.player.hidden).not.toBeNull();
       expect(['normal', 'hidden', 'fun', 'refused', 'unknown', 'clarify', 'repeat']).toContain(state.lastResponseKind);
       expect(sim.drainEvents().length, 'each recognised verb produces a visible/audible response').toBeGreaterThan(0);
       assertSafe(sim, `${area}: ${verb}`);

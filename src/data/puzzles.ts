@@ -1,4 +1,5 @@
 import { OBJECTS, type Area } from './world';
+import type { FlowerColor } from './inhabitants';
 
 /**
  * Puzzle data: readable documents, the words they use, combination locks, and where the eyes go when the
@@ -59,7 +60,7 @@ export const GLOSSARY: Readonly<Record<string, string>> = {
   help: 'たすける', us: 'わたしたちを', monster: 'かいぶつ', lives: 'すんでいる', changed: 'かえた', our: 'わたしたちの', family: 'かぞく',
   when: '〜とき', comes: 'くる', hide: 'かくれる', cannot: '〜できない', go: 'いく', into: '〜の <ruby>中<rt>なか</rt></ruby>へ',
   my: 'わたしの', father: 'おとうさん', gardener: 'にわし（<ruby>植物<rt>しょくぶつ</rt></ruby>の せわを する <ruby>人<rt>ひと</rt></ruby>）', he: 'かれ（おとこの <ruby>人<rt>ひと</rt></ruby>）',
-  goes: 'いく', greenhouse: 'おんしつ', every: 'まい〜', morning: 'あさ', dog: 'いぬ', with: '〜と いっしょに', him: 'かれを／かれと',
+  goes: 'いく', to: '〜へ', greenhouse: 'おんしつ', every: 'まい〜', morning: 'あさ', dog: 'いぬ', with: '〜と いっしょに', him: 'かれを／かれと',
   loves: 'だいすき', flowers: '<ruby>花<rt>はな</rt></ruby>（いくつか）', his: 'かれの', favorite: 'いちばん すきな', yellow: 'きいろい',
   mother: 'おかあさん', cook: 'りょうりする <ruby>人<rt>ひと</rt></ruby>／りょうりする', she: 'かのじょ（おんなの <ruby>人<rt>ひと</rt></ruby>）', makes: 'つくる',
   tomato: 'トマト', soup: 'スープ', for: '〜の ために', me: 'わたしに', puts: 'いれる', tomatoes: 'トマト（いくつか）', carrots: 'にんじん（いくつか）',
@@ -113,14 +114,44 @@ export const VIEWS: Readonly<Record<string, ViewDef>> = {
   'closet-note': { stand: { x: 18.4, z: -2 }, focus: { x: 18.72, y: .85, z: -2.9 }, fov: 46 },
 };
 
+export const FLOWER_NAMES: Record<FlowerColor, string> = { red: 'あかい', blue: 'あおい', yellow: 'きいろい' };
+interface LookState {
+  dirt: number;
+  opened: readonly string[];
+  doorOpen: boolean;
+  escaped: boolean;
+  gardenerStage?: number;
+  tomatoSick?: boolean;
+  stairsOpen?: boolean;
+  vinesCleared?: boolean;
+}
+
 /** What the player notices when looking. Japanese, and never the English answer. */
-export function lookLine(id: string, kind: string, state: { dirt: number; opened: readonly string[]; doorOpen: boolean; escaped: boolean }): string | null {
+export function lookLine(id: string, kind: string, state: LookState): string | null {
   if (id === 'aquarium') return state.dirt > .35 ? 'ガラスが よごれていて、<ruby>中<rt>なか</rt></ruby>が よく<ruby>見<rt>み</rt></ruby>えない……。' : 'さかなの うしろに、なにか ある……！';
   if (id === 'clock') return '<ruby>大<rt>おお</rt></ruby>きな とけい。はりが うごいていない。';
   if (id === 'bookshelf') return 'いろいろな <ruby>色<rt>いろ</rt></ruby>の <ruby>本<rt>ほん</rt></ruby>が ならんでいる。';
   if (id === 'chest' || id === 'safe') return state.opened.includes(id) ? 'もう、あいている。' : 'ダイヤルが 3つ ついている。';
-  if (id === 'front-door') return state.escaped ? 'そとの ひかりだ！' : '<ruby>大<rt>おお</rt></ruby>きな カギあなが ある。';
+  if (id === 'front-door') return 'ドアが かたく とじている。なにか はってあるよ。';
+  if (id === 'cellar-door') return 'ゆかの したへ つづく ドアだ。';
+  if (id === 'vines') return 'つるが もんに からみついている。';
+  if (id === 'stair-gate') {
+    if (state.stairsOpen) return 'もんの むこうは、くらい かいだんだ。';
+    return state.vinesCleared ? 'もんに カギが かかっている。' : 'つるで もんが かくれている。';
+  }
+  if (id === 'scarecrow') {
+    if (state.gardenerStage === 2) return 'きいろい 花の ほうを 見ている……。';
+    if (state.gardenerStage === 1) return 'かおを あげた！ いぬを 見ているよ。';
+    return 'かかしが うつむいている。';
+  }
+  if (id === 'ghost') return 'ふわふわ……おなかが すいているのかな？';
+  if (id === 'tomato' && state.tomatoSick) return 'はっぱが しおれている……。';
+  if (id === 'corn') return 'おおきな はっぱの あいだに、コーンが あるよ。';
+  if (kind === 'flower') {
+    const color = OBJECTS.find(o => o.id === id)?.color as FlowerColor | undefined;
+    return color ? FLOWER_NAMES[color] + ' 花が さいている。' : '花が さいている。';
+  }
   if (id === 'locked-door') return state.doorOpen ? null : '<ruby>小<rt>ちい</rt></ruby>さな カギあなが ある。';
-  if (kind === 'note') return 'なにか <ruby>英語<rt>えいご</rt></ruby>が <ruby>書<rt>か</rt></ruby>いてある。';
+  if (kind === 'note' || kind === 'letter' || kind === 'diary') return 'なにか <ruby>英語<rt>えいご</rt></ruby>が <ruby>書<rt>か</rt></ruby>いてある。';
   return null;
 }
