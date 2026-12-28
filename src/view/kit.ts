@@ -94,8 +94,9 @@ function shade(p: THREE.Vector3, neighbours: THREE.Box3[], room: RoomDef, furnit
   const z = Math.min(p.z - z1, z2 - p.z);
   const edge = fade(Math.min(x, z), .55);
   const corner = fade(Math.max(x, z), 1.2);
-  const high = THREE.MathUtils.smoothstep(p.y, 1.7, ceiling);
-  let occlusion = edge * (fade(p.y, .6) + fade(ceiling - p.y, .7)) + corner * .65 + high * 1.45;
+  // Upper walls, cornices and corners fall into shadow; the wainscot zone and the floor stay lit.
+  const high = THREE.MathUtils.smoothstep(p.y, 1.25, ceiling);
+  let occlusion = edge * (fade(p.y, .6) + fade(ceiling - p.y, .9)) + corner * .85 + high * 2.05;
   if (furniture) occlusion = Math.min(.4, occlusion);
   let overlap = 0;
   for (const { min, max } of neighbours) {
@@ -103,7 +104,7 @@ function shade(p: THREE.Vector3, neighbours: THREE.Box3[], room: RoomDef, furnit
     overlap = Math.max(overlap, fade(distance, .12));
     if (overlap === 1) break;
   }
-  return 1 - AO_STRENGTH * Math.min(furniture ? .55 : 2.25, occlusion + overlap * .48);
+  return 1 - AO_STRENGTH * Math.min(furniture ? .55 : 2.35, occlusion + overlap * .48);
 }
 
 // A room has separate shell and furniture batches. Project the static footprints onto the shell

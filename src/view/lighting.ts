@@ -18,6 +18,13 @@ function haloTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
+/** The wall a fixture hangs on (west, east or north; the south wall is the camera's cutaway), as an inward normal. */
+function wallOf(area: Area, x: number, z: number) {
+  const r = ROOMS[area];
+  const walls = [{ nx: 1, nz: 0, depth: x - r.x1 }, { nx: -1, nz: 0, depth: r.x2 - x }, { nx: 0, nz: 1, depth: z - r.z1 }];
+  return walls.reduce((a, b) => (b.depth < a.depth ? b : a));
+}
+
 function fixtures(area: Area) {
   const parts: THREE.BufferGeometry[] = [];
   for (const light of lighting[area].practicals) {
@@ -31,13 +38,23 @@ function fixtures(area: Area) {
       geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       parts.push(geometry.translate(x, y + offset, z));
     };
-    if (light.kind === 'lamp') {
-      const height = area === 'study' ? .46 : ROOMS[area].ceiling - y;
-      part(new THREE.CylinderGeometry(.016, .016, height, 6), 0x5a3826, height * (area === 'study' ? -.5 : .5));
-      if (area === 'study') part(new THREE.CylinderGeometry(.09, .13, .04, 10), 0xb08a3e, -.44);
+    if (light.kind === 'lamp' && area === 'study') {
+      part(new THREE.CylinderGeometry(.016, .016, .46, 6), 0x5a3826, -.23);
+      part(new THREE.CylinderGeometry(.09, .13, .04, 10), 0xb08a3e, -.44);
       part(new THREE.CylinderGeometry(.075, .22, .18, 12), light.color, .09);
       part(new THREE.CylinderGeometry(.23, .23, .022, 12), 0xb08a3e);
       part(new THREE.IcosahedronGeometry(.08), 0xfff1cd, -.03);
+    } else if (light.kind === 'lamp') {
+      // A brass wall sconce: back plate on the nearest wall, a short arm, and a tulip shade open to the ceiling.
+      const { nx, nz, depth } = wallOf(area, x, z);
+      const across = nz !== 0;
+      const plate = new THREE.BoxGeometry(across ? .14 : .025, .3, across ? .025 : .14);
+      part(plate.translate(-nx * depth, 0, -nz * depth), 0x7a5a2a, -.06);
+      const arm = new THREE.BoxGeometry(across ? .025 : depth, .025, across ? depth : .025);
+      part(arm.translate(-nx * depth / 2, 0, -nz * depth / 2), 0xb08a3e, -.1);
+      part(new THREE.CylinderGeometry(.03, .03, .1, 8), 0xb08a3e, -.08);
+      part(new THREE.CylinderGeometry(.12, .055, .15, 12, 1, true), light.color, .04);
+      part(new THREE.IcosahedronGeometry(.055), 0xfff1cd, .01);
     } else if (light.kind === 'fire') {
       part(new THREE.OctahedronGeometry(.1).scale(.72, 1.45, .72), light.color);
     } else if (light.kind === 'window') {
@@ -75,6 +92,11 @@ export class RoomLighting {
   private readonly count = Math.max(...AREAS.map(area => lighting[area].practicals.length));
   private readonly cards = new THREE.InstancedMesh(new THREE.PlaneGeometry(), this.halo, this.count);
   private readonly points = Array.from({ length: this.count }, () => new THREE.PointLight());
+  /** Light falling on the floor (and washing up the wall behind wall lights): the pools the lowest preset relies on. */
+  private readonly pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(), this.halo, this.count * 2);
+  private readonly poolBase: { color: THREE.Color; strength: number; flicker: number }[] = [];
+  private readonly tint = new THREE.Color();
+  private time = 0;
   private readonly scale = new THREE.Vector3();
   private readonly position = new THREE.Vector3();
   private readonly matrix = new THREE.Matrix4();
@@ -83,9 +105,12 @@ export class RoomLighting {
   private area?: Area;
 
   constructor(scene: THREE.Scene, private readonly key: THREE.DirectionalLight) {
-    scene.add(this.fill, this.cards, ...this.points);
+    scene.add(this.fill, this.cards, this.pools, ...this.points);
     this.cards.name = 'practical-glows';
     this.cards.frustumCulled = false;
+    this.pools.name = 'light-pools';
+    this.pools.frustumCulled = false;
+    this.pools.renderOrder = 1;
     for (const area of AREAS) {
       const geometry = fixtures(area);
       if (!geometry) continue;
@@ -117,6 +142,7 @@ export class RoomLighting {
       this.practicals.forEach(({ color }, i) => this.cards.setColorAt(i, new THREE.Color(color)));
       this.cards.instanceColor!.needsUpdate = true;
       for (const point of this.points) point.intensity = 0;
+      this.layPools(area);
     }
     if (changed || !this.facing.equals(camera.quaternion)) {
       this.facing.copy(camera.quaternion);
@@ -126,6 +152,8 @@ export class RoomLighting {
       });
       this.cards.instanceMatrix.needsUpdate = true;
     }
+    this.time += dt;
+    this.flicker();
     const limit = quality().practicalLights;
     for (let i = 0; i < this.points.length; i++) {
       const point = this.points[i], light = this.practicals[i];
@@ -138,11 +166,54 @@ export class RoomLighting {
     }
   }
 
+  private layPools(area: Area) {
+    const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+    const upright = new THREE.Quaternion(), yAxis = new THREE.Vector3(0, 1, 0);
+    this.poolBase.length = 0;
+    let n = 0;
+    const add = (x: number, y: number, z: number, q: THREE.Quaternion, sx: number, sy: number, color: number, strength: number, flicker: number) => {
+      this.matrix.compose(this.position.set(x, y, z), q, this.scale.set(sx, sy, 1));
+      this.pools.setMatrixAt(n, this.matrix);
+      this.poolBase.push({ color: new THREE.Color(color), strength, flicker });
+      n++;
+    };
+    for (const light of this.practicals) {
+      const [x, y, z] = light.position;
+      const flicker = light.kind === 'fire' ? 1 : light.kind === 'candle' ? .35 : 0;
+      const wall = light.chandelier || light.kind === 'magic' ? null : wallOf(area, x, z);
+      const reach = light.size * (light.chandelier ? .95 : 1.1);
+      const into = wall ? Math.min(reach * .4, 1.2) : 0;
+      const strength = light.kind === 'window' ? .32 : light.kind === 'fire' ? .7 : .55;
+      add(x + (wall?.nx ?? 0) * into, .03, z + (wall?.nz ?? 0) * into, flat, reach * 1.6, reach * 1.25, light.color, strength, flicker);
+      if (wall && light.kind !== 'window') {
+        upright.setFromAxisAngle(yAxis, Math.atan2(wall.nx, wall.nz));
+        const height = light.kind === 'fire' ? 1.3 : y;
+        add(x - wall.nx * (wall.depth - .03), height, z - wall.nz * (wall.depth - .03), upright, light.size * 1.1, light.size * 1.3, light.color, strength * .7, flicker);
+      }
+    }
+    this.pools.count = n;
+    this.pools.instanceMatrix.needsUpdate = true;
+    this.flicker();
+  }
+
+  /** Fire and candles breathe; lamps and moonlight hold steady. No allocation per frame. */
+  private flicker() {
+    if (!this.poolBase.length) return;
+    const t = this.time;
+    this.poolBase.forEach(({ color, strength, flicker }, i) => {
+      const wobble = flicker ? 1 - flicker * (.18 + .12 * Math.sin(t * 9.3 + i) + .07 * Math.sin(t * 23.1 + i * 2.7)) : 1;
+      this.pools.setColorAt(i, this.tint.copy(color).multiplyScalar(strength * wobble));
+    });
+    this.pools.instanceColor!.needsUpdate = true;
+  }
+
   dispose() {
     for (const mesh of this.fixtures.values()) mesh.geometry.dispose();
     this.material.dispose();
     this.cards.dispose();
     this.cards.geometry.dispose();
+    this.pools.dispose();
+    this.pools.geometry.dispose();
     this.halo.map!.dispose();
     this.halo.dispose();
   }

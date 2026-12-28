@@ -230,9 +230,9 @@ export function buildRoom(area: Area): RoomShell {
     }
   }
   for (const light of lighting[area].practicals) {
-    if (light.chandelier) kit.chandelier(bo, ...light.position, area === 'hall' ? 1.55 : area === 'gallery' ? .7 : 1, H);
+    if (light.chandelier) kit.chandelier(bo, ...light.position, area === 'hall' ? 1.3 : area === 'gallery' ? .7 : 1, H);
   }
-  if (area === 'study') kit.fireplace(bo, r.x1 + .08, -6.32, Math.PI / 2, 1.24, 1.12, .5);
+  if (area === 'study') kit.fireplace(bo, -12.2, r.z1 + .08, 0, 1.24, 1.12, .5);
   if (area === 'hall' || area === 'foyer') grandRooms(r, bo, be);
   if (area === 'hall') detail.add(moonbeam());
   const cutaway = new THREE.Group();

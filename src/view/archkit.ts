@@ -38,7 +38,8 @@ const runnerPanels = Array.from({ length: 4 }, (_, part) => {
   for (let i = 0; i < uv.count; i++) uv.setY(i, (part + uv.getY(i)) / 4);
   return mesh;
 });
-const glass = new THREE.MeshBasicMaterial({ color: 0xcbdcff });
+// Cut glass catching candlelight: warm, never brighter than the flames.
+const glass = new THREE.MeshBasicMaterial({ color: 0xe8c690 });
 
 export function turnedPost(b: RoomBuilder, x: number, y: number, z: number, height: number, radius: number) {
   b.shape(spindle, M.stair, [x, y, z], [radius, height, radius]);
@@ -300,7 +301,7 @@ export function chandelier(b: RoomBuilder, x: number, y: number, z: number, size
   b.shape(spindle, M.gold, centre(-.56), scale(.16, 1.1));
   b.shape(hoop, M.gold, centre(-.25), scale(.55, .68));
   b.shape(hoop, M.gold, centre(.29), scale(.3, .47));
-  b.shape(crystal, glass, centre(-.65), scale(.1, .17));
+  b.shape(crystal, glass, centre(-.65), scale(.06, .11));
   for (let i = 0; i < 10; i++) {
     const a = i * Math.PI / 5;
     b.shape(arm, M.gold, radial(a, .55, .15), scale(.4, .4), a);
@@ -309,11 +310,7 @@ export function chandelier(b: RoomBuilder, x: number, y: number, z: number, size
     b.shape(finial, M.gold, radial(a, .55, -.27), scale(.1, .09));
     b.shape(candle, M.trimLight, radial(a, .55, -.17), scale(.041, .17));
     b.shape(flame, M.flame, radial(a, .55, 0), scale(.032, .105));
-    b.shape(crystal, glass, radial(a, .55, -.36), scale(.041, .115));
-    b.shape(crystal, glass, radial(a, .3, .21), scale(.035, .09));
-    for (let k = 0; k < 4; k++) {
-      const t = (k + .5) * .25;
-      b.shape(crystal, glass, radial(a, .3 + t * .25, .29 - t * .54), scale(.035, .075));
-    }
+    b.shape(crystal, glass, radial(a, .55, -.33), scale(.026, .07));
+    if (i % 2 === 0) b.shape(crystal, glass, radial(a + Math.PI / 10, .42, -.1), scale(.022, .055));
   }
 }

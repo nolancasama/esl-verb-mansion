@@ -256,3 +256,10 @@ first, then the same standard everywhere. Changes made while reviewing it:
 - **Doorway views.** Use the same dimmed floor and wall shells through neighbouring openings in both camera modes.
   Rejected loading every adjoining room's furniture and ornament during inspection. The study's firelight comes
   from a shallow built-in hearth along the west wall, leaving the chair and desk in place.
+- **Atmosphere correction (controller, after review).** Walls were lit almost like floors because the hemisphere ground
+  colour was light. Ground colours are now dark per room and skies warm, so vertical surfaces fall off while upward faces
+  (the walkable floor, tops of objects) keep their light; wall AO falls off more steeply above the wainscot. Floor pools
+  and wall washes are an additive instanced layer in `RoomLighting` (fire and candles flicker) because vertex-baked floor
+  tint was invisible on coarse floor grids. Ceiling pendants became wall sconces: ceilings are not drawn in the room view,
+  so pendants floated. The study hearth moved to the north wall, facing the camera (on the west wall it hid behind the
+  armchair and overlapped the window). Chandelier crystals are smaller, fewer and candle-warm.
