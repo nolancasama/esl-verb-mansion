@@ -234,6 +234,10 @@ first, then the same standard everywhere. Changes made while reviewing it:
   no fish outside the aquarium tank, no clock faces with hands besides the puzzle clock, no extra digits on walls.
 - **Characters keep their part counts** (draw budget) but get shaped geometry, painted face textures (blink by texture swap),
   breathing, head tracking, glances and fear reactions; the monster gets a stronger silhouette and gait.
+- **Character details share the moving parts.** Vertex colours carry the trims, shoes and hats. Four painted expressions
+  share one canvas strip per person. The monster's pleated hem trails its uneven stride. Its eyes signal recognition.
+- **Restoration** uses the same instanced motes as the ambient wisps. The cursed form fades into a warm column and
+  expanding ring at the existing 60% handoff. The new figure's glow fades with the remaining snapshot progress.
 - **Delegated in slices** (foundation + hall benchmark, characters + effects, hiding overlays; then furniture rollout and
   presets), reviewed by rendered screenshots. Chromebook performance is not measured: no physical device is available, and
   MacBook GPU figures are desktop figures.
