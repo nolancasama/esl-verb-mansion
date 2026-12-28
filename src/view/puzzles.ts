@@ -2,16 +2,16 @@ import * as THREE from 'three';
 import { FRONT_DOOR, OBJECTS, type Area } from '../data/world';
 import { CLOCK_HOUR } from '../data/puzzles';
 import type { RoomState } from '../sim/deeds';
-import { ballGeometry, boxGeometry, materials, mesh } from './kit';
+import { ballGeometry, boxGeometry, materials, mesh, RoomBuilder } from './kit';
+import { panelledDoor } from './archkit';
 import { roomMaterials as M } from './rooms';
-import { CUT } from './architecture';
+import { CUT, archMaterials } from './architecture';
 import { bake } from './horror';
 
 const obj = (id: string) => OBJECTS.find(o => o.id === id)!;
 const daylight = new THREE.MeshBasicMaterial({ color: 0xfff4c8 });
 const steel = new THREE.MeshLambertMaterial({ color: 0x55606b });
 const brass = new THREE.MeshLambertMaterial({ color: 0xc9a23a });
-const doorWood = new THREE.MeshLambertMaterial({ color: 0x5b3a26 });
 
 /** A sheet of paper with a few scribbled lines: legible only when read, never from across the room. */
 export function paper(parent: THREE.Object3D, w: number, h: number, lines: number, flat = false): THREE.Group {
@@ -45,16 +45,19 @@ export class PuzzleProps {
       const leaf = new THREE.Group();
       leaf.position.set(x + side * half, 0, fz - 0.06);
       const out = -side * half / 2;
-      mesh(leaf, boxGeometry, doorWood, [out, 1.04, 0], [half - 0.01, 2.08, 0.06]);
-      for (const y of [0.55, 1.5]) mesh(leaf, boxGeometry, materials.darkWood, [out, y, -0.035], [half - 0.16, 0.7, 0.012]);
-      mesh(leaf, ballGeometry, materials.gold, [-side * (half - 0.1), 1.0, -0.05], [0.04, 0.04, 0.04]);
+      const panels = new RoomBuilder();
+      panelledDoor(panels, half, 2.08, archMaterials.stair);
+      const door = new THREE.Group();
+      panels.finish(door, false);
+      door.scale.x = -side;
+      leaf.add(door);
       if (side > 0) {
         // The sign is taped to the right-hand leaf.
         const sign = paper(leaf, 0.3, 0.36, 5);
-        sign.position.set(out + 0.02, 1.36, -0.045);
+        sign.position.set(out + 0.02, 1.36, -0.067);
         sign.rotation.y = Math.PI;
         // A big keyhole below the handle.
-        mesh(leaf, boxGeometry, materials.eyes, [-side * (half - 0.1), 0.86, -0.04], [0.035, 0.08, 0.01]);
+        mesh(leaf, boxGeometry, materials.eyes, [-side * (half - 0.1), 0.86, -0.062], [0.035, 0.08, 0.01]);
       }
       bake(leaf);
       hall.add(leaf); this.leaves.push(leaf);

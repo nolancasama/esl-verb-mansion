@@ -261,6 +261,8 @@ slats, a door gap, the desk's underside, a lid slit, curtain folds or leaves.
   aquarium), workshop (under the service wing), laboratory (under the music salon), central chamber (under the hall: the
   machine). Reached by the cellar stairs from the service passage. Pipes, shafts and roots tie them to the rooms above. Each restored person works one part (plants, heat, resonance,
   symbols, controls); the player directs them in English and makes the final action. Sunlight returns; everyone leaves together.
+- **Lighting for phases 2-3** (from the 2026-12-28 visual plan; add entries to `src/data/lighting.ts` when built): bedrooms soft,
+  subdued moonlight; basement cold industrial light with supernatural accents; central chamber dramatic supernatural light.
 
 ### Testing
 Unit (`npm test`): monster never enters the sitting room, only appears via the cellar door, hears and sees within its rules,

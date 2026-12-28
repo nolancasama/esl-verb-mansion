@@ -237,3 +237,18 @@ first, then the same standard everywhere. Changes made while reviewing it:
 - **Delegated in slices** (foundation + hall benchmark, characters + effects, hiding overlays; then furniture rollout and
   presets), reviewed by rendered screenshots. Chromebook performance is not measured: no physical device is available, and
   MacBook GPU figures are desktop figures.
+
+### Slice A — the stair hall and foyer
+
+- **Shared finishes.** Merge indexed geometry by material within each visibility and shadow group. Walnut, brass,
+  fabric, stone, the runner and portraits share a padded atlas. Repeating floors and wallpaper keep their own maps
+  so long walls retain their grain and pattern. Rejected a single stretched texture for an entire room.
+- **Light at floor level.** Bake contact darkening into the wall and floor grids, using furniture footprints across
+  batches. Tint the floor beneath practicals so the lowest preset still shows their pools. Rejected relying on
+  point lights for this effect because the Chromebook preset allows none.
+- **Stair hall composition.** Hang the chandelier above the foot of the stairs so both fixed cameras see the candles
+  against the tall window. The light shaft ends on the flight. Rejected a full-height central pendant that would
+  hide the gate. The ceiling beams and complete south wall appear through the player's eyes.
+- **Doorway views.** Use the same dimmed floor and wall shells through neighbouring openings in both camera modes.
+  Rejected loading every adjoining room's furniture and ornament during inspection. The study's firelight comes
+  from a shallow built-in hearth along the west wall, leaving the chair and desk in place.

@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { OBJECTS, ROOMS, type Area, type WorldObject } from '../data/world';
 import { CAMERAS, CONNECTIONS, type ConnectionDef, type CameraZone } from '../data/architecture';
-import { addStairRails, archMaterials, buildRoom, chandelier, CUT } from './architecture';
+import { archMaterials, buildRoom, CUT } from './architecture';
+import { panelledDoor } from './archkit';
+import { RoomLighting } from './lighting';
 import { buildCloset, buildClock, buildFurnishing } from './furnishings';
 import { PuzzleProps } from './puzzles';
 import { buildFurniture, RoomProps } from './rooms';
 import { DogRig, HumanRig } from './rigs';
-import { bake, buildHorrorFurniture, HorrorProps, type HorrorRooms } from './horror';
+import { buildHorrorFurniture, HorrorProps, type HorrorRooms } from './horror';
 import type { InhabitantView, MonsterView } from '../sim/contract';
 import { boxGeometry, ballGeometry, ringGeometry, materials, blobGeometry, blobMaterial, RoomBuilder, mesh } from './kit';
 
@@ -73,6 +75,7 @@ export class MansionView {
   private blobs: THREE.Mesh[] = [];
   private groundY = 0;
   private light = new THREE.DirectionalLight(0xffe7c4, 1.75);
+  private lighting = new RoomLighting(this.scene, this.light);
   private guests = new Map<string, HumanRig>();
   private roomProps: RoomProps;
   private dog = new DogRig();
@@ -116,7 +119,7 @@ export class MansionView {
   constructor(private host: HTMLElement, onSelect: (id: string | null) => void) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(1);
-    this.renderer.setClearColor(0x171a28);
+    this.renderer.setClearColor(0x0b0d18);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.setAttribute('aria-label', 'ことばのおやしき');
     this.host.append(this.renderer.domElement);
@@ -124,7 +127,6 @@ export class MansionView {
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
     this.hardwareRenderer = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
     console.info(`[Verb Mansion] WebGL renderer: ${this.hardwareRenderer}`);
-    this.scene.add(new THREE.HemisphereLight(0xe4e6ff, 0x4a4256, 1.55));
     this.renderer.clippingPlanes = [this.clip];
     // One small shadow map over the active area shows how high the box and platform are.
     this.renderer.shadowMap.enabled = true;
@@ -260,22 +262,19 @@ export class MansionView {
     // the architecture shell is also drawn for neighbouring rooms, seen through doorways.
     const group = new THREE.Group();
     this.groups.set(area, group);
+    group.name = 'room:' + area;
     this.scene.add(group);
     const { shell, eyes } = buildRoom(area);
-    const detail = shell.getObjectByName('detail')!;
-    if (area === 'hall') { addStairRails(shell.getObjectByName('structure') as THREE.Group); detail.add(chandelier(0, 6.6, -1.6, 1.4)); }
-    if (area === 'foyer') detail.add(chandelier(0, 4.1, 5, 1));
-    if (area === 'music') detail.add(chandelier((room.x1 + room.x2) / 2, 4.2, -1.2, 1));
-    if (area === 'gallery') detail.add(chandelier(8.4, 3.1, 4.5, .7));
     this.shells.set(area, shell); this.eyeGroups.set(area, eyes);
     // A dark veil over this room when it is only a neighbour, so the room the player is in stands out.
     const dimmer = new THREE.Mesh(boxGeometry, MansionView.veil);
     dimmer.scale.set(room.x2 - room.x1, room.ceiling + .3, room.z2 - room.z1);
     dimmer.position.set((room.x1 + room.x2) / 2, (room.ceiling + .3) / 2 - .05, (room.z1 + room.z2) / 2);
+    dimmer.name = 'veil:' + area;
     dimmer.renderOrder = 8; dimmer.visible = false;
     this.dimmers.set(area, dimmer); this.scene.add(dimmer);
     this.scene.add(shell, eyes);
-    const builder = new RoomBuilder();
+    const builder = new RoomBuilder(room);
     for (const object of OBJECTS.filter(object => object.area === area)) {
       const { x, z, width: w, depth: d, height: h, kind } = object;
       if (buildFurnishing(builder, object) || buildCloset(builder, object) || buildClock(builder, object) || buildHorrorFurniture(builder, object) || buildFurniture(builder, object)) continue;
@@ -301,7 +300,7 @@ export class MansionView {
       } else if (kind === 'bowl') {
         builder.box(materials.red, [x, h / 2, z], [w, h, d]);
         builder.box(materials.darkWood, [x, h + 0.01, z], [w * 0.75, 0.02, d * 0.75]);
-      } else if (kind === 'rug') builder.box(area === 'dog' ? materials.red : archMaterials.floor.carpet.material, [x, 0.015, z], [w, 0.025, d]);
+      } else if (kind === 'rug') builder.box(area === 'dog' ? materials.red : area === 'hall' || area === 'foyer' ? archMaterials.runner : archMaterials.floor.carpet.material, [x, 0.015, z], [w, 0.025, d]);
     }
     builder.finish(group);
   }
@@ -318,11 +317,13 @@ export class MansionView {
       if (k.axis === 'x') hinge.position.set(from, 0, k.line); else hinge.position.set(k.line, 0, from);
       hinge.rotation.y = k.axis === 'x' ? 0 : -Math.PI / 2;
       leaf.scale.x = sign;
-      mesh(leaf, boxGeometry, material, [w / 2, h / 2, 0], [w - 0.02, h, 0.06]);
-      if (k.style === 'glass-door') mesh(leaf, boxGeometry, archMaterials.walls.glass.upper, [w / 2, h * 0.58, 0], [w - 0.16, h * 0.7, 0.07]);
-      else for (const y of [0.55, 1.45]) mesh(leaf, boxGeometry, materials.darkWood, [w / 2, y, 0.035], [w - 0.24, 0.6, 0.012]);
-      if (k.lock === 'bolt') mesh(leaf, boxGeometry, archMaterials.iron, [w / 2, 1.15, 0.06], [w * 0.8, 0.08, 0.05]);
-      bake(leaf);
+      const builder = new RoomBuilder();
+      if (k.style === 'glass-door') {
+        builder.box(material, [w / 2, h / 2, 0], [w - .02, h, .06]);
+        builder.box(archMaterials.walls.glass.upper, [w / 2, h * .58, 0], [w - .16, h * .7, .07]);
+      } else panelledDoor(builder, w, h, material);
+      if (k.lock === 'bolt') builder.box(archMaterials.iron, [w / 2, 1.15, .06], [w * .8, .08, .05]);
+      builder.finish(leaf, false);
       hinge.add(leaf);
       this.scene.add(hinge);
       hinges.push(hinge);
@@ -367,17 +368,18 @@ export class MansionView {
     const eyesOpen = !!snapshot.inspect;
     // Through the eyes, the rooms next door are drawn too (their doorways are behind as well as in front).
     this.alsoShown = new Set(eyesOpen ? this.neighbours(snapshot.area) : []);
-    for (const [area, group] of this.groups) group.visible = this.shown(area);
+    for (const [area, group] of this.groups) group.visible = this.shown(area) && !this.alsoShown.has(area);
     // Architecture: the active room, plus the shells of neighbours that are not between it and the camera.
     const active = ROOMS[snapshot.area];
     for (const [area, shell] of this.shells) {
       const r = ROOMS[area];
       const behind = r.z2 <= active.z1 + 1e-6 || ((Math.abs(r.x2 - active.x1) < 1e-6 || Math.abs(r.x1 - active.x2) < 1e-6) && r.z1 < active.z2 - 1e-6);
       shell.visible = this.shown(area) || (this.neighbours(snapshot.area).includes(area) && (behind || eyesOpen));
-      this.dimmers.get(area)!.visible = shell.visible && !this.shown(area) && !eyesOpen && !this.overview;
-      shell.getObjectByName('detail')!.visible = this.shown(area) || this.overview || eyesOpen;
-      shell.getObjectByName('cutaway')!.visible = !eyesOpen && (this.shown(area) || this.overview);
-      shell.getObjectByName('structure')!.visible = this.shown(area) || this.overview || eyesOpen || r.z2 <= active.z1 + 1e-6;
+      // A room seen through a doorway stays a shell, including through the player's eyes.
+      const detailed = area === snapshot.area || this.overview;
+      this.dimmers.get(area)!.visible = shell.visible && !this.shown(area) && !this.overview;
+      shell.getObjectByName('detail')!.visible = detailed;
+      shell.getObjectByName('cutaway')!.visible = !eyesOpen && detailed;
     }
     this.updateCamera(snapshot, dt);
     const { player: p, dog, time, timeline } = snapshot;
@@ -465,7 +467,9 @@ export class MansionView {
     if (firstPerson) this.particles.visible = false;
     if (firstPerson) this.selection.visible = false;
     this.renderer.clippingPlanes = firstPerson || this.overview ? [] : [this.clip];
-    this.renderer.render(this.scene, firstPerson ? this.eyes : this.camera);
+    const camera = firstPerson ? this.eyes : this.camera;
+    this.lighting.update(snapshot.area, dt, this.camAim, camera);
+    this.renderer.render(this.scene, camera);
   }
 
   /** Look around a little while investigating (radians). Limited, so the view stays on the thing being examined. */
@@ -548,8 +552,6 @@ export class MansionView {
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this.cameraLook.copy(this.camAim);
-    this.light.position.copy(this.camAim).add(this.cameraTarget.set(-4, 12, 6));
-    this.light.target.position.copy(this.camAim);
   }
 
   private updateProps(snapshot: ViewSnapshot) {
@@ -644,7 +646,7 @@ export class MansionView {
       for (const child of o.children) visit(child, label);
     };
     for (const child of this.scene.children) {
-      const name = child.name || ([...this.groups.entries()].find(([, g]) => g === child)?.[0] ? 'room:' + [...this.groups.entries()].find(([, g]) => g === child)![0] : child.type);
+      const name = child.name || child.type;
       visit(child, name);
     }
     return out;
@@ -657,6 +659,7 @@ export class MansionView {
   dispose() {
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener('pointerdown', this.pointerDown);
+    this.lighting.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { WorldObject } from '../data/world';
 import { ballGeometry, boxGeometry, materials, type RoomBuilder } from './kit';
 import { archMaterials as A } from './architecture';
+import { finial, spindle, shelving } from './archkit';
 import { horrorMaterials as H } from './horror';
 import { roomMaterials as R } from './rooms';
 
@@ -36,14 +37,7 @@ function frame(b: RoomBuilder, o: WorldObject) {
 export function buildFurnishing(b: RoomBuilder, o: WorldObject): boolean {
   const k = frame(b, o), w = k.width, d = k.depth, h = k.height;
   switch (o.kind) {
-    case 'column': {
-      b.shape(cylinder, F.marble, [o.x, h / 2, o.z], [o.width * .78, h, o.width * .78]);
-      b.box(F.stoneDark, [o.x, .12, o.z], [o.width + .1, .24, o.width + .1]);
-      b.box(F.marble, [o.x, h - .14, o.z], [o.width + .12, .28, o.width + .12]);
-      b.box(A.gold, [o.x, h - .32, o.z], [o.width * .9, .06, o.width * .9]);
-      return true;
-    }
-    case 'stairs': case 'bolted':
+    case 'column': case 'stairs': case 'bolted':
       return true; // drawn by the architecture and the door leaves
     case 'sofa': {
       k.box(F.velvet, [0, .28, .05], [w, .22, d - .12]);
@@ -129,14 +123,22 @@ export function buildFurnishing(b: RoomBuilder, o: WorldObject): boolean {
     }
     case 'cabinet':
       if (o.id !== 'hall-cabinet') return false;
-      // A tall display cabinet with glass doors, standing under the balcony.
-      k.box(materials.darkWood, [0, h / 2, -.02], [w, h, d - .04]);
-      k.box(A.trimDark, [0, h + .05, 0], [w + .1, .1, d + .08]);
-      k.box(F.velvet, [0, h * .55, -d / 2 + .06], [w - .12, h - .4, .02]);
-      for (const y of [.7, 1.3]) k.box(materials.wood, [0, y, -.02], [w - .12, .03, d - .12]);
-      for (const [x, y] of [[-.15, .82], [.18, .84], [0, 1.43]] as const) k.shape(cylinder, F.blueware, [x, y, -.05], [.16, .2, .16]);
-      k.box(F.glass, [0, h * .55, d / 2 - .03], [w - .1, h - .45, .02]);
-      for (const sx of [-1, 0, 1]) k.box(materials.darkWood, [sx * (w / 2 - .04), h * .55, d / 2 - .02], [.05, h - .4, .04]);
+      // A glazed display case, with a recessed velvet back and a pair of brass pulls.
+      shelving(b, o.x - d / 2, o.z, Math.PI / 2, w, h - .14, d - .04, 3);
+      k.box(A.curtain, [0, h / 2, -d / 2 + .05], [w - .12, h - .26, .02]);
+      k.box(A.trimDark, [0, .12, 0], [w, .24, d]);
+      k.box(A.trimDark, [0, h - .07, 0], [w + .06, .14, d + .04]);
+      for (const y of [.24, h - .14, h - .035]) k.box(A.gold, [0, y, d / 2], [w + .04, .025, .025]);
+      for (const sx of [-1, 0, 1]) k.box(A.stair, [sx * (w / 2 - .036), h / 2, d / 2 - .028], [.07, h - .36, .05]);
+      for (const sx of [-1, 1]) {
+        k.shape(spindle, A.stair, [sx * (w / 2 - .06), .25, d / 2], [.048, h - .4, .048]);
+        k.shape(finial, A.gold, [sx * .08, h * .51, d / 2], [.029, .085, .03]);
+      }
+      for (const [x, y] of [[-.2, .69], [.2, .69], [0, 1.37]] as const) {
+        k.shape(finial, F.blueware, [x, y, -.05], [.11, .24, .11]);
+        k.shape(cylinder, A.gold, [x, y + .17, -.05], [.11, .022, .11]);
+      }
+      k.box(F.glass, [0, h / 2, d / 2 - .045], [w - .1, h - .4, .012]);
       return true;
     case 'shelf':
       if (o.id === 'study-shelf') {
@@ -178,6 +180,21 @@ export function buildFurnishing(b: RoomBuilder, o: WorldObject): boolean {
 export function buildCloset(b: RoomBuilder, o: WorldObject): boolean {
   if (!['closet', 'cupboard', 'pantry', 'locker'].includes(o.kind)) return false;
   const k = frame(b, o), w = k.width, d = k.depth, h = k.height;
+  if (o.id === 'coat-closet') {
+    k.box(A.trimDark, [0, h / 2, -.02], [w, h, d - .04]);
+    for (const y of [.08, h - .08]) {
+      k.box(A.stair, [0, y, 0], [w + .06, .16, d + .04]);
+      k.box(A.gold, [0, y, d / 2 + .02], [w + .06, .025, .025]);
+    }
+    for (const side of [-1, 1]) {
+      k.shape(spindle, A.stair, [side * (w / 2 - .05), .16, d / 2], [.048, h - .32, .048]);
+      k.box(A.stair, [side * w / 4, h / 2, d / 2 - .02], [w / 2 - .095, h - .33, .04]);
+      for (let i = 0; i < 8; i++) k.box(A.trimDark, [side * w / 4, .76 + i * .12, d / 2], [w / 2 - .16, .06, .03]);
+      k.box(A.trimDark, [side * w / 4, .44, d / 2], [w / 2 - .16, .35, .03]);
+      k.shape(finial, A.gold, [side * .05, .96, d / 2 + .018], [.025, .11, .025]);
+    }
+    return true;
+  }
   const body = o.kind === 'pantry' ? lambert(0xb9894f) : o.kind === 'locker' ? lambert(0x6d8ea0) : lambert(0x6b4a33);
   const dark = o.kind === 'locker' ? lambert(0x50707f) : lambert(0x4e3524);
   k.box(body, [0, h / 2, -.02], [w, h, d - .04]);
@@ -208,12 +225,25 @@ export function buildCloset(b: RoomBuilder, o: WorldObject): boolean {
 export function buildClock(b: RoomBuilder, o: WorldObject): boolean {
   if (o.kind !== 'clock') return false;
   const k = frame(b, o), w = k.width, d = k.depth;
-  k.box(materials.darkWood, [0, 1.0, 0], [w, 2, d * .7]);
-  k.box(materials.darkWood, [0, 2.05, 0], [w + .12, .12, d * .8]);
-  k.box(materials.darkWood, [0, .08, 0], [w + .12, .16, d * .8]);
-  k.shape(ballGeometry, R.ivory, [0, 1.45, d * .35 + .01], [.17, .17, .02]);
-  k.box(A.void, [0, .8, d * .35 + .01], [w * .55, .8, .02]);
-  k.box(A.gold, [0, .62, d * .35 + .03], [.03, .5, .02]);
-  k.shape(ballGeometry, A.gold, [0, .38, d * .35 + .04], [.08, .08, .03]);
+  const face = d * .35;
+  k.box(A.stair, [0, 1, 0], [w * .86, 2, d * .7]);
+  for (const y of [.09, .28, 1.17, 1.86, 1.96]) {
+    k.box(A.trimDark, [0, y, 0], [w, y < .1 ? .18 : .08, d * .85]);
+    k.box(A.gold, [0, y + .035, 0], [w + .01, .018, d * .87]);
+  }
+  for (const s of [-1, 1]) {
+    k.shape(spindle, A.trimDark, [s * .217, .29, face], [.036, .86, .036]);
+    k.shape(spindle, A.stair, [s * .217, 1.2, face], [.035, .64, .035]);
+    k.shape(finial, A.gold, [s * .217, 1.78, face], [.034, .06, .034]);
+  }
+  k.box(A.void, [0, .72, face + .01], [w * .55, .78, .012]);
+  k.box(A.gold, [0, .68, face + .025], [.02, .58, .015]);
+  k.shape(ballGeometry, A.gold, [0, .46, face + .03], [.085, .085, .02]);
+  k.shape(ballGeometry, R.ivory, [0, 1.45, face + .01], [.17, .17, .018]);
+  k.shape(new THREE.TorusGeometry(.174, .009, 5, 32), A.gold, [0, 1.45, face + .019], [1, 1, 1]);
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6, size = i % 3 ? .013 : .021;
+    k.box(R.ink, [Math.sin(a) * .145, 1.45 + Math.cos(a) * .145, face + .023], [size, size, .004]);
+  }
   return true;
 }
