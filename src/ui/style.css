@@ -122,28 +122,104 @@ button[aria-expanded="true"] { background: #ffe4a8; }
 /* Hiding: the live room seen through the place's opening. */
 #hide-veil { position: fixed; inset: 0; pointer-events: none; animation: veil-in .5s ease-out; }
 @keyframes veil-in { from { opacity: 0; } to { opacity: 1; } }
-#hide-veil::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 42%, #05030899 100%); }
-.hide-slats { background:
-  linear-gradient(90deg, #22150c 0 6%, #3a2414 6% 7%, transparent 7% 93%, #3a2414 93% 94%, #22150c 94%),
-  repeating-linear-gradient(174deg, transparent 0 9vh, #3a2414 9vh 10.4vh, #24160c 10.4vh 12.2vh, #120a05 12.2vh 12.8vh); }
-.hide-gap { background:
-  linear-gradient(90deg, #1a110b 0 33%, #2d1d12 33% 35%, transparent 37% 63%, #2d1d12 65% 67%, #1a110b 67%),
-  linear-gradient(180deg, #1a110b 0 4%, transparent 4% 96%, #1a110b 96%); }
-.hide-low { background:
-  linear-gradient(180deg, #1d140d 0 34%, #3d2a1a 34% 36.5%, #0d0805 36.5% 38%, transparent 38% 100%),
-  linear-gradient(90deg, #120c08 0 9%, #2a1c12 9% 12%, transparent 12% 88%, #2a1c12 88% 91%, #120c08 91%); }
-.hide-lid { background:
-  linear-gradient(180deg, #24170e 0 33%, #5a3d22 33% 35%, #120b06 35% 37%, transparent 37% 70%, #3c2716 70% 72%, #24170e 72%); }
-.hide-curtain { background:
-  repeating-linear-gradient(90deg, #5e1f2c 0 2.6vw, #8e3b4c 2.6vw 4.4vw, #6d2c3a 4.4vw 6vw) left / 31% 100% no-repeat,
-  repeating-linear-gradient(90deg, #6d2c3a 0 1.8vw, #8e3b4c 1.8vw 3.6vw, #5e1f2c 3.6vw 5.4vw) right / 24% 100% no-repeat,
-  linear-gradient(180deg, #2a0d14 0 5%, transparent 5%); }
-.hide-leaves { background:
-  radial-gradient(circle at 8% 15%, #1f5a2a 0 14vh, transparent 14.2vh), radial-gradient(circle at 26% 2%, #2f7a3c 0 13vh, transparent 13.2vh),
-  radial-gradient(circle at 70% 0%, #285f2f 0 15vh, transparent 15.2vh), radial-gradient(circle at 95% 18%, #1f5a2a 0 17vh, transparent 17.2vh),
-  radial-gradient(circle at 3% 60%, #2f7a3c 0 15vh, transparent 15.2vh), radial-gradient(circle at 98% 70%, #2f7a3c 0 16vh, transparent 16.2vh),
-  radial-gradient(circle at 12% 98%, #1f5a2a 0 18vh, transparent 18.2vh), radial-gradient(circle at 45% 105%, #4f9a4c 0 15vh, transparent 15.2vh),
-  radial-gradient(circle at 85% 100%, #1f5a2a 0 19vh, transparent 19.2vh), radial-gradient(circle at 60% 96%, #285f2f 0 10vh, transparent 10.2vh); }
+#hide-veil {
+  --walnut: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='150'%3E%3Cpath fill='%235a3826' d='M0 0H480V150H0z'/%3E%3Cg fill='none' stroke='%23241512' stroke-opacity='.6'%3E%3Cpath stroke-width='3' d='M0 19Q95 19 148 11T290 19T480 19M0 94Q120 94 180 106T345 94T480 94'/%3E%3Cpath d='M0 24Q100 24 150 16T290 24T480 24M0 29Q100 29 150 21T290 29T480 29M0 62Q140 62 185 48T310 62T480 62M0 66Q140 66 185 52T310 66T480 66M0 72Q140 72 185 58T310 72T480 72M0 120Q90 120 140 131T300 120T480 120M0 124Q90 124 140 135T300 124T480 124'/%3E%3Cpath fill='%233b2418' d='M183 67Q209 55 244 70Q201 76 183 67Z'/%3E%3C/g%3E%3Cpath fill='none' stroke='%23ffb661' stroke-opacity='.18' d='M0 21Q95 21 148 13T290 21T480 21M0 98Q120 98 180 110T345 98T480 98'/%3E%3C/svg%3E");
+  --grain: repeating-linear-gradient(179deg, #160c0a55 0 1px, transparent 1px 4px, #ffb66116 5px, transparent 6px 9px);
+  overflow: hidden;
+}
+#hide-veil::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 38%, #0b0d1833 65%, #07050af0 100%);
+}
+.hide-slats {
+  background: linear-gradient(90deg, #100b0c, #3b2418 5%, #b08a3e 6.6%, #170e0c 7%, transparent 7% 93%, #170e0c 93%, #5a3826 94%, #100b0c);
+}
+.hide-slats::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* Keep the original 9vh clear between the angled boards. */
+  mask: repeating-linear-gradient(174deg, transparent 0 9vh, black 9vh 12.8vh);
+  background:
+    repeating-linear-gradient(174deg, transparent 0 9vh, #ffb661 9vh, #b08a3e 9.2vh, #3b2418aa 9.6vh,
+      transparent 10vh, #23141077 11.6vh, #170e0c 12.2vh, #090709 12.7vh, #ffb66199 12.8vh),
+    var(--grain), var(--walnut);
+}
+.hide-gap {
+  background:
+    linear-gradient(90deg, #0b0d18, #211310 28%, #3b2418 32%, #130d0d 34%, #090609 35%, transparent 37% 63%,
+      #090609 65%, #3b2418 66%, #241410 68%, #0b0d18),
+    linear-gradient(#10090b 0 2%, transparent 4% 96%, #10090b 98%);
+}
+.hide-low {
+  background:
+    linear-gradient(#0b0d18, #24130da8 24%, #3b2418aa 33%, #b08a3e 34%, #5a3826 34.3%, #27160e 36.5%, #090709 37%, transparent 38%) top / 100% 100%,
+    var(--grain) top / 100% 36% no-repeat,
+    var(--walnut) top / 100% 36% repeat-x,
+    linear-gradient(90deg, #10090b, #3b2418 9%, #150c0a 11%, transparent 12% 88%, #150c0a 89%, #3b2418 91%, #10090b);
+}
+.hide-lid {
+  background:
+    linear-gradient(#0b0d18, #321d16aa 31%, #b08a3e 33%, #5a3826 33.3%, #241410 35%, #090709 36%, transparent 37% 70%,
+      #ffb661 70%, #5a3826 70.3%, #3b2418 72%, #24141088 73%, #0b0d18),
+    var(--grain) top / 100% 35% no-repeat, var(--grain) bottom / 100% 30% no-repeat,
+    var(--walnut) top / 480px 35% repeat-x, var(--walnut) bottom / 480px 30% repeat-x;
+}
+.hide-curtain {
+  background: linear-gradient(#190912, #35101d 3%, transparent 5%);
+}
+.hide-curtain::before, .hide-curtain span:first-child {
+  content: "";
+  position: absolute;
+  inset: 0 70% 0 -2%;
+  background:
+    linear-gradient(90deg, #130912, transparent 60%, #240b16 96%, #b08a3e 98%, #462017 99%, #210a13),
+    repeating-linear-gradient(90deg, #ffffff08 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, #210a13, #5e1a26 18%, #993d50 35%, #762435 44%, #330c19 58%, #5e1a26 76%, #792738 84%, #210a13 100%);
+  background-size: auto, auto, 9vw 100%;
+  transform-origin: top;
+}
+.hide-curtain span:first-child {
+  inset: 0 -2% 0 77%;
+  background-size: auto, auto, 7vw 100%;
+  background-position: right;
+  transform: scaleX(-1);
+}
+
+/* Each sprig stays inside the footprint of its former circular silhouette. */
+#hide-veil:not(.hide-leaves, .hide-curtain) span, .hide-curtain span:not(:first-child) { display: none; }
+.hide-curtain span:first-child, .hide-leaves span { display: block; }
+.hide-leaves span {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2);
+  background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'%3E%3Cg fill='%2310221c' stroke='%2323402f' stroke-width='2'%3E%3Cpath d='M100 100Q36 87 39 25Q101 38 100 100M100 100Q144 43 179 53Q162 109 100 100M100 100Q156 104 162 173Q98 156 100 100M100 100Q48 151 15 141Q30 89 100 100'/%3E%3C/g%3E%3Cg fill='%2323402f' stroke='%23456848' stroke-width='1.5'%3E%3Cpath d='M100 100Q67 56 105 3Q140 54 100 100M100 100Q148 73 197 113Q139 143 100 100M100 100Q120 155 83 195Q55 136 100 100M100 100Q48 119 5 76Q58 54 100 100'/%3E%3C/g%3E%3Cpath fill='none' stroke='%237a925e' stroke-opacity='.65' d='M104 17L100 100L184 111M17 78L100 100L85 183M102 64L88 46M102 64L119 42M140 105L157 92M140 105L158 122M92 145L79 128M92 145L105 131M59 89L42 73M59 89L39 96'/%3E%3Cpath fill='%230b1615' d='M100 100Q55 95 55 49Q107 56 100 100Q146 109 130 155Q97 139 100 100'/%3E%3C/svg%3E");
+  rotate: 18deg;
+}
+.hide-leaves span:nth-child(odd) { rotate: -24deg; }
+.hide-leaves span:nth-child(1) { left: 8%; top: 15%; --size: 27vh; }
+.hide-leaves span:nth-child(2) { left: 26%; top: 2%; --size: 25vh; }
+.hide-leaves span:nth-child(3) { left: 70%; top: 0; --size: 29vh; }
+.hide-leaves span:nth-child(4) { left: 95%; top: 18%; --size: 33vh; }
+.hide-leaves span:nth-child(5) { left: 3%; top: 60%; --size: 29vh; }
+.hide-leaves span:nth-child(6) { left: 98%; top: 70%; --size: 31vh; }
+.hide-leaves span:nth-child(7) { left: 12%; top: 98%; --size: 35vh; }
+.hide-leaves span:nth-child(8) { left: 45%; top: 105%; --size: 29vh; }
+.hide-leaves span:nth-child(9) { left: 85%; top: 100%; --size: 37vh; }
+.hide-leaves span:nth-child(10) { left: 60%; top: 96%; --size: 19vh; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .hide-curtain::before, .hide-curtain span:first-child {
+    animation: curtain-sway 6s ease-in-out infinite alternate;
+  }
+  .hide-leaves span { animation: leaf-sway 5s ease-in-out infinite alternate; }
+  .hide-leaves span:nth-child(odd) { animation-delay: -3s; }
+}
+@keyframes curtain-sway { to { translate: -0.7vw; } }
+@keyframes leaf-sway { to { transform: rotate(5deg) translateY(-0.35vh); } }
 #inspect-bar.hiding { background: #1d1a29ee; color: #efeaff; }
 #inspect-bar.hiding button { background: #ece6ff; }
 #ending .ending-chapter { margin: 0 0 6px; font-size: 15px; letter-spacing: .2em; color: #8a6a1a; }

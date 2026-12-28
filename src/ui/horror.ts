@@ -36,6 +36,8 @@ export class HorrorHUD {
     // Under the HUD: the frame of the hiding place and the vignette belong to the world, not to the panels.
     this.vignette = add(`<div id="threat-vignette" aria-hidden="true"></div>`);
     this.veil = add(`<div id="hide-veil" data-testid="hide-veil" aria-hidden="true" hidden></div>`);
+    // Reuse the same foliage through every visit to the greenhouse.
+    for (let i = 0; i < 10; i++) this.veil.append(document.createElement('span'));
     root.prepend(this.vignette, this.veil);
     this.eye = add(`<div id="threat-eye" data-testid="threat-eye" role="status" aria-live="polite" hidden><span class="eye-icon" aria-hidden="true"><span class="lid"></span><span class="pupil"></span></span><span class="eye-text"></span></div>`);
     this.marker = add(`<div id="monster-marker" aria-hidden="true" hidden></div>`);
