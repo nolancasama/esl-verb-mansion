@@ -104,6 +104,7 @@ export class MansionView {
   private cameraLook = new THREE.Vector3();
   private worldLeft = new THREE.Vector3();
   private worldRight = new THREE.Vector3();
+  private gazePoint = new THREE.Vector3();
   private pickables: THREE.Mesh[] = [];
   private objectData: readonly WorldObject[] = OBJECTS;
   private area: Area | null = null;
@@ -388,6 +389,10 @@ export class MansionView {
     this.player.root.position.set(p.x, p.y, p.z);
     this.player.root.rotation.y = p.facing;
     const carrying = snapshot.rooms.carried ?? (p.clip === 'carry-walk' ? 'meal' : null);
+    // Head tracking (rigs ease and clamp it): the player watches a monster in the room; the dog and a spoken-to guest watch the player.
+    const threat = snapshot.monster;
+    this.player.setThreat(threat?.threat ?? 0);
+    this.player.setGaze(threat && threat.area === snapshot.area && threat.threat >= 3 && !eyesOpen ? this.gazePoint.set(threat.x, 1.94, threat.z) : null);
     this.player.pose(snapshot.area === 'sitting' && timeline?.verb === 'play' && timeline.phase !== 'approach' ? 'listen' : p.clip, time, progress, carrying);
     if (timeline && /push|pull/.test(timeline.verb) && timeline.phase !== 'approach') {
       const dx = p.x - snapshot.box.x, dz = p.z - snapshot.box.z;
@@ -402,12 +407,15 @@ export class MansionView {
     this.dog.root.visible = dog.area === snapshot.area || (this.transition > 0 && dog.area === this.previousArea);
     this.dog.root.position.set(dog.x, 0, dog.z);
     this.dog.root.rotation.y = dog.facing ?? Math.atan2(p.x - dog.x, p.z - dog.z);
+    this.dog.setGaze(dog.area === snapshot.area && !eyesOpen && /^(idle|sit|wag|tilt|lick)$/.test(dog.clip) ? this.gazePoint.set(p.x, p.y + 1.4, p.z) : null);
     this.dog.pose(dog.clip, time);
     for (const npc of snapshot.npcs) {
       const rig = this.guests.get(npc.id);
       if (rig) {
         rig.root.visible = this.shown(npc.area);
-        rig.root.position.set(npc.x, 0, npc.z); rig.root.rotation.y = npc.facing; rig.pose(npc.clip, time, progress);
+        rig.root.position.set(npc.x, 0, npc.z); rig.root.rotation.y = npc.facing;
+        rig.setGaze(npc.area === snapshot.area && !eyesOpen && timeline?.target === npc.id ? this.gazePoint.set(p.x, p.y + 1.4, p.z) : null);
+        rig.pose(npc.clip, time, progress);
       }
     }
     // Contact shadows. The player's stays on the surface below while in the air.
