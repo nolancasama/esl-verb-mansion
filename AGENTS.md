@@ -1,7 +1,7 @@
 # Verb Mansion - how to work here
 
 Read `SPEC.md` (what to build) and `DESIGN_DECISIONS.md` (why). `src/language/types.ts` is the contract between language and game.
-No network requests, asset files or extra runtime dependencies. Rooms, objects, remarks and discoveries are data.
+No network requests or extra runtime dependencies. Textures are generated on canvases at start-up; optimised original local asset files are allowed when a look needs them (never downloaded at run time, no third-party assets without the user's licence check). Rooms, objects, remarks, lighting and discoveries are data. Visual direction and budgets: `DESIGN_DECISIONS.md` (2026-12-28).
 
 ## Testing
 Port 4185 (worktrees 4285). Browser runs go through the npm scripts (machine-wide test lock, GPU Chromium).

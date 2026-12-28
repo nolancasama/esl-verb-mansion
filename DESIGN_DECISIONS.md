@@ -203,3 +203,37 @@ mansion around a grand stair hall, built from generic room and doorway data. Dec
   of a slight overlap is now allowed (half-radius check).
 - **Upper floor and basement are planned as data only** (`PLANNED`), not built: nothing over the hall's double height or the
   glass roof.
+
+## 2026-12-28 - Professional visual quality (user plan "Professional Visual Quality and Chromebook Optimization")
+The plan was accepted as the direction: an original stylised Victorian supernatural mansion, a polished stair-hall benchmark
+first, then the same standard everywhere. Changes made while reviewing it:
+- **Palette (frozen):** dark walnut `#3b2418` / `#5a3826`, burgundy `#5e1a26`, forest green `#23402f`, cream plaster
+  `#e6d8bb`, aged brass `#b08a3e`, warm amber light `#ffb661`, moonlight `#8fa6d8`, night void `#0b0d18`.
+- **Draw calls, not triangles, are the limit** (hall: 104 of 120 calls but 9.7k of 60k triangles). The overhaul spends
+  triangles to save calls: a room's static architecture and furniture are merged into a few meshes that share a small set of
+  atlas materials, with ambient occlusion baked into vertex colours. Target: active room <= ~60 draws, triangles up to ~45k.
+  Rejected: more instanced unit boxes (one draw per geometry x material, which is what used the budget up).
+- **Textures stay generated on canvases at start-up** (original, nothing downloaded, nothing in the bundle), now larger and
+  atlased. AGENTS.md's no-asset-files rule is relaxed to allow optimised original local files later; no third-party assets are
+  sourced in this pass (licensing is the user's call).
+- **AO:** baked per-vertex darkening (wall bases, corners, ceilings, under furniture) plus soft contact-shadow decals under
+  furniture and characters. No SSAO and no post-processing.
+- **Readability kept (refines "Night mood"):** contrast comes from darker upper walls, ceilings and corners and warm pools of
+  light around practical lamps; the walkable floor and every interactive object stay as bright and labelled as before.
+- **Lighting identity per existing room as data** (`src/data/lighting.ts`). The plan's bedrooms, basement and central chamber
+  rows belong to phases 2-3 and are noted in SPEC.md, not built.
+- **Cameras are already perspective**, so the plan's orthographic evaluation is dropped. The global north-facing orientation
+  stays (arrow keys never change meaning); composition improves through framing that never hides the player or an object.
+- **Hiding stays a 2D overlay on the live scene** (earlier decision); its art gets better instead of adding 3D meshes.
+- **Quality presets** `chromebook` (default everywhere: classroom hardware cannot be detected reliably), `standard`, `high`
+  (`src/view/quality.ts`). **The same geometry in every preset**, so visibility, collision and difficulty cannot differ and a
+  switch applies live (a reload would lose progress). Presets vary render scale, shadow map size and filtering, particle
+  counts, real point lights and anisotropy. An adaptive render scale (down to 0.7) protects 30 FPS. Remembered per device;
+  `?quality=` overrides.
+- **Decor never adds anything a puzzle counts or reads:** no extra chairs in the sitting room, no red-spined books in the study,
+  no fish outside the aquarium tank, no clock faces with hands besides the puzzle clock, no extra digits on walls.
+- **Characters keep their part counts** (draw budget) but get shaped geometry, painted face textures (blink by texture swap),
+  breathing, head tracking, glances and fear reactions; the monster gets a stronger silhouette and gait.
+- **Delegated in slices** (foundation + hall benchmark, characters + effects, hiding overlays; then furniture rollout and
+  presets), reviewed by rendered screenshots. Chromebook performance is not measured: no physical device is available, and
+  MacBook GPU figures are desktop figures.
