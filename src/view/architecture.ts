@@ -230,7 +230,7 @@ export function buildRoom(area: Area): RoomShell {
     }
   }
   for (const light of lighting[area].practicals) {
-    if (light.chandelier) kit.chandelier(bo, ...light.position, area === 'hall' ? 1.3 : area === 'gallery' ? .7 : 1, H);
+    if (light.chandelier) kit.chandelier(light.eyesOnly ? be : bo, ...light.position, area === 'hall' ? 1.3 : area === 'gallery' ? .7 : 1, H);
   }
   if (area === 'study') kit.fireplace(bo, -12.2, r.z1 + .08, 0, 1.24, 1.12, .5);
   if (area === 'hall' || area === 'foyer') grandRooms(r, bo, be);

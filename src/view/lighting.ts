@@ -122,7 +122,10 @@ export class RoomLighting {
     }
   }
 
-  update(area: Area, dt: number, aim: THREE.Vector3, camera: THREE.Camera) {
+  private roomView = true;
+
+  update(area: Area, dt: number, aim: THREE.Vector3, camera: THREE.Camera, firstPerson = false) {
+    if (firstPerson === this.roomView) { this.roomView = !firstPerson; this.facing.set(0, 0, 0, 0); }
     const blend = this.area ? 1 - Math.exp(-6 * dt) : 1;
     const profile = lighting[area], target = targets[AREAS.indexOf(area)];
     this.fill.color.lerp(target.sky, blend);
@@ -146,8 +149,9 @@ export class RoomLighting {
     }
     if (changed || !this.facing.equals(camera.quaternion)) {
       this.facing.copy(camera.quaternion);
-      this.practicals.forEach(({ position, size }, i) => {
-        this.matrix.compose(this.position.fromArray(position), this.facing, this.scale.setScalar(size));
+      this.practicals.forEach(({ position, size, eyesOnly }, i) => {
+        // A chandelier drawn only through the eyes leaves no glow hanging in the room view; its floor pool stays.
+        this.matrix.compose(this.position.fromArray(position), this.facing, this.scale.setScalar(eyesOnly && this.roomView ? 0 : size));
         this.cards.setMatrixAt(i, this.matrix);
       });
       this.cards.instanceMatrix.needsUpdate = true;

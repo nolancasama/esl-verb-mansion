@@ -267,3 +267,16 @@ first, then the same standard everywhere. Changes made while reviewing it:
   adaptive scale steps 0.1 at a time: down after ~2 s averaging slower than 1/30 s, up after ~5 s faster than 1/45 s, never
   within 2 s of an area change or entering first person (shader warm-up). The perf tier checks that all presets draw the same
   calls and triangles and logs FPS and p95 frame time as a desktop figure.
+- **Furniture kit and rollout (controller; Codex was out of usage).** `src/view/furniture-kit.ts` holds the cabinetmaking:
+  turned and cabriole legs, moulded tops, raised-panel doors, carcasses with plinth and cornice, brass knobs and pulls, bun
+  feet. Rebuilt with it, footprints and fronts unchanged: chairs (the sitting room's three stay exactly three), tables, desk
+  (open knee space kept for hiding), library case (book colours untouched), cabinets, aquarium stand, kitchen base units,
+  range, ice-box fridge, upright piano, safe and chest trim, the storage platform (timber posts, plank deck and mid shelf
+  instead of a blue block), wardrobe (louvres kept to match the slat overlay), cupboard, pantry, locker, sea chest,
+  Chesterfield sofa, slatted crates. Everything merges into the room batches: no room gained a draw call.
+- **Environmental storytelling** (`src/view/story.ts`): the children's crayon drawings in the sitting room, claw marks by
+  the cellar door and the house's pipes and valve in the service passage, the gardener's rake, spade and soil sack in the
+  greenhouse, unfinished sheet music on the piano. Nothing countable or pickable. Rejected for now: an abandoned meal in
+  the kitchen (it could read as a soup-puzzle clue).
+- **The music salon's chandelier is drawn only in first person** (`eyesOnly` in the lighting data): with no ceiling in the
+  room view it hung mid-frame beside the guitar. Its floor pool stays. The hall, foyer and gallery chandeliers read as hung.

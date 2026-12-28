@@ -4,10 +4,12 @@ import { CAMERAS, CONNECTIONS, type ConnectionDef, type CameraZone } from '../da
 import { archMaterials, buildRoom, CUT } from './architecture';
 import { panelledDoor } from './archkit';
 import { RoomLighting } from './lighting';
+import { buildStory } from './story';
+import { FK, chair, furnitureCylinder, local, table } from './furniture-kit';
 import { onQualityChange, quality, qualityPreset, type QualitySettings } from './quality';
 import { buildCloset, buildClock, buildFurnishing } from './furnishings';
 import { PuzzleProps } from './puzzles';
-import { buildFurniture, RoomProps } from './rooms';
+import { buildFurniture, roomMaterials, RoomProps } from './rooms';
 import { DogRig, HumanRig } from './rigs';
 import { buildHorrorFurniture, HorrorProps, type HorrorRooms } from './horror';
 import type { InhabitantView, MonsterView } from '../sim/contract';
@@ -290,21 +292,32 @@ export class MansionView {
       const { x, z, width: w, depth: d, height: h, kind } = object;
       if (buildFurnishing(builder, object) || buildCloset(builder, object) || buildClock(builder, object) || buildHorrorFurniture(builder, object) || buildFurniture(builder, object)) continue;
       if (kind === 'chair') {
-        builder.box(materials.wood, [x, h - 0.05, z], [w, 0.1, d]);
-        builder.box(materials.darkWood, [x, 0.72, z - d / 2 + 0.05], [w, 0.55, 0.1]);
-        for (const side of [-1, 1]) for (const front of [-1, 1]) builder.box(materials.darkWood, [x + side * 0.24, h / 2, z + front * 0.24], [0.08, h, 0.08]);
+        // Counted by a puzzle (the sitting room's chairs): one recognisable chair per object, no decorative extras.
+        chair(local(builder, x, z, object.facing ?? 0), Math.min(w, d), Math.min(w, d), h, area === 'sitting' ? FK.green : FK.velvet);
       } else if (kind === 'table') {
-        builder.box(materials.wood, [x, h - 0.06, z], [w, 0.12, d]);
-        for (const side of [-1, 1]) builder.box(materials.darkWood, [x + side * 0.43, h / 2, z], [0.12, h, d * 0.75]);
+        table(local(builder, x, z, 0), w, d, h, { top: materials.wood, radius: .045 });
       } else if (kind === 'plant') {
-        builder.box(materials.red, [x, 0.2, z], [0.35, 0.4, 0.35]);
-        builder.box(materials.green, [x, 0.64, z], [0.5, 0.5, 0.4]);
+        // A potted fern in a glazed jardiniere.
+        const f = local(builder, x, z, 0);
+        f.shape(furnitureCylinder, FK.green, [0, .2, 0], [.36, .38, .36]);
+        f.shape(furnitureCylinder, FK.brassDark, [0, .4, 0], [.4, .04, .4]);
+        for (let i = 0; i < 7; i++) {
+          const a = i * 0.9, r = i === 0 ? 0 : .13;
+          f.shape(ballGeometry, i % 2 ? roomMaterials.leaf : roomMaterials.leafLight, [Math.cos(a) * r, .58 + (i % 3) * .07, Math.sin(a) * r], [.17, .13, .17]);
+        }
       } else if (kind === 'platform') {
         // A tall storage shelf unit: the "shelf" the study note means. Same real heights as before.
-        builder.box(materials.platform, [x, h / 2, z], [w, h, d]);
-        builder.box(materials.top, [x, h + 0.015, z], [w + 0.04, 0.03, d + 0.04]);
-        builder.box(materials.top, [x, 0.9, z + d / 2 + 0.01], [w, 0.045, 0.025]);
-        for (const y of [0.45, 1.35]) builder.box(materials.darkWood, [x, y, z + d / 2 + 0.012], [w, 0.03, 0.02]);
+        // Heavy timber: square posts, a plank deck on top and a mid shelf, X-braced sides, the back boarded in shadow.
+        const f = local(builder, x, z, 0), post = .09;
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) f.box(materials.darkWood, [sx * (w / 2 - post / 2), h / 2, sz * (d / 2 - post / 2)], [post, h, post]);
+        for (let i = 0; i < 5; i++) f.box(materials.wood, [0, h - .025, -d / 2 + d * (i + .5) / 5], [w + .04, .05, d / 5 - .015]);
+        for (const y of [h - .09, .9, .12]) for (const sz of [-1, 1]) f.box(materials.darkWood, [0, y, sz * (d / 2 - post / 2)], [w - post, .08, post * .8]);
+        for (let i = 0; i < 5; i++) f.box(materials.wood, [0, .95, -d / 2 + d * (i + .5) / 5], [w - .04, .035, d / 5 - .02]);
+        f.box(FK.shadow, [0, h / 2, -d / 2 + .02], [w - post * 2, h - .1, .02]);
+        for (const sx of [-1, 1]) for (const [y0, y1] of [[.16, .86], [1.0, h - .13]]) {
+          const len = Math.hypot(d - post * 2, y1 - y0), mid = (y0 + y1) / 2, tilt = Math.atan2(y1 - y0, d - post * 2);
+          for (const sgn of [-1, 1]) builder.shape(boxGeometry, materials.darkWood, [x + sx * (w / 2 - post / 2), mid, z], [.04, .05, len], 0, sgn * tilt);
+        }
       } else if (kind === 'food') {
         builder.box(materials.green, [x, h / 2, z], [w, h, d]);
         builder.box(materials.gold, [x, h * 0.62, z + d / 2 + 0.01], [0.22, 0.15, 0.02]);
@@ -313,6 +326,7 @@ export class MansionView {
         builder.box(materials.darkWood, [x, h + 0.01, z], [w * 0.75, 0.02, d * 0.75]);
       } else if (kind === 'rug') builder.box(area === 'dog' ? materials.red : area === 'hall' || area === 'foyer' ? archMaterials.runner : archMaterials.floor.carpet.material, [x, 0.015, z], [w, 0.025, d]);
     }
+    buildStory(builder, area);
     builder.finish(group);
   }
 
@@ -529,7 +543,7 @@ export class MansionView {
     if (firstPerson) this.selection.visible = false;
     this.renderer.clippingPlanes = firstPerson || this.overview ? [] : [this.clip];
     const camera = firstPerson ? this.eyes : this.camera;
-    this.lighting.update(snapshot.area, dt, this.camAim, camera);
+    this.lighting.update(snapshot.area, dt, this.camAim, camera, firstPerson);
     this.adaptFrame(snapshot.area + (firstPerson ? ':eyes' : ''));
     this.renderer.render(this.scene, camera);
   }

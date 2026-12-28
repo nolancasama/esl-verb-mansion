@@ -22,7 +22,7 @@ const shaft = turned([[1, 0], [1, .07], [.8, .09], [.74, .12], [.66, .89], [.76,
 const arch = new THREE.TorusGeometry(1, .07, 5, 24, Math.PI);
 const panel = new THREE.PlaneGeometry();
 // A shallow raised field has one recessed edge and a sloped bevel on each side.
-const raisedPanel = (() => {
+export const raisedPanel = (() => {
   const g = new THREE.PlaneGeometry(1, 1, 3, 3);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {

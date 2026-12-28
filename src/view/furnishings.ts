@@ -20,6 +20,8 @@ const F = {
 };
 export const furnishingMaterials = F;
 const cylinder = new THREE.CylinderGeometry(.5, .5, 1, 12);
+/** A padded roll lying along local x (sofa arms, crests, cushions). */
+const roll = new THREE.CylinderGeometry(.5, .5, 1, 12).rotateZ(Math.PI / 2);
 
 /** A builder in the object's own frame: x across its front, z out of its front, y up from the floor. */
 function frame(b: RoomBuilder, o: WorldObject) {
@@ -30,7 +32,7 @@ function frame(b: RoomBuilder, o: WorldObject) {
   return {
     width, depth, height: o.height,
     box: (m: THREE.Material, p: number[], size: number[]) => b.shape(boxGeometry, m, at(p[0], p[1], p[2]), size, f),
-    shape: (g: THREE.BufferGeometry, m: THREE.Material, p: number[], size: number[]) => b.shape(g, m, at(p[0], p[1], p[2]), size, f),
+    shape: (g: THREE.BufferGeometry, m: THREE.Material, p: number[], size: number[], turn = 0) => b.shape(g, m, at(p[0], p[1], p[2]), size, f + turn),
   };
 }
 
@@ -40,11 +42,18 @@ export function buildFurnishing(b: RoomBuilder, o: WorldObject): boolean {
     case 'column': case 'stairs': case 'bolted':
       return true; // drawn by the architecture and the door leaves
     case 'sofa': {
-      k.box(F.velvet, [0, .28, .05], [w, .22, d - .12]);
-      k.box(F.velvetDark, [0, .58, -d / 2 + .12], [w, .5, .22]);
-      for (const sx of [-1, 1]) k.box(F.velvetDark, [sx * (w / 2 - .09), .45, 0], [.18, .3, d]);
-      for (let i = 0; i < 3; i++) k.box(F.cushion, [(i - 1) * w / 3.2, .42, .08], [w / 3.4, .08, d - .3]);
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(materials.darkWood, [sx * (w / 2 - .1), .08, sz * (d / 2 - .1)], [.08, .16, .08]);
+      // A Chesterfield: rolled arms, a buttoned back with a shaped crest, loose seat cushions, a walnut apron on turned feet.
+      k.box(F.velvetDark, [0, .27, .02], [w - .06, .2, d - .1]);
+      k.box(materials.darkWood, [0, .16, d / 2 - .06], [w - .1, .05, .03]);
+      k.box(F.velvet, [0, .6, -d / 2 + .13], [w - .2, .46, .2]);
+      k.shape(roll, F.velvet, [0, .84, -d / 2 + .13], [w - .24, .13, .13]);
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) k.shape(ballGeometry, F.velvetDark, [(i - 1.5) * (w - .4) / 3.5 + (j ? (w - .4) / 7 : 0), .52 + j * .14, -d / 2 + .235], [.018, .018, .01]);
+      for (const sx of [-1, 1]) {
+        k.box(F.velvet, [sx * (w / 2 - .1), .45, .02], [.18, .32, d - .06]);
+        k.shape(roll, F.velvet, [sx * (w / 2 - .1), .62, .02], [.12, .12, d - .04], Math.PI / 2);
+      }
+      for (let i = 0; i < 3; i++) k.shape(roll, F.cushion, [(i - 1) * (w - .38) / 3, .42, .1], [(w - .44) / 3, .09, .46]);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.shape(spindle, materials.darkWood, [sx * (w / 2 - .1), 0, sz * (d / 2 - .1)], [.045, .17, .045]);
       return true;
     }
     case 'fireplace': {
@@ -69,8 +78,11 @@ export function buildFurnishing(b: RoomBuilder, o: WorldObject): boolean {
     case 'crate':
       for (const [dx, dy, s] of [[0, 0, 1], [.05, 1, .8]] as const) {
         const size = o.width * s, y = dy ? o.height + size / 2 : size / 2;
-        b.box(F.crate, [o.x + dx, y, o.z], [size, size, size]);
-        for (const e of [-1, 1]) b.box(F.crateDark, [o.x + dx + e * size * .42, y, o.z], [size * .1, size + .01, size + .01]);
+        // Slatted packing crates with corner battens and a stencilled band (no letters or digits).
+        b.box(F.crateDark, [o.x + dx, y, o.z], [size - .02, size - .02, size - .02]);
+        for (let i = 0; i < 4; i++) b.box(F.crate, [o.x + dx, y - size / 2 + size * (i + .5) / 4, o.z], [size, size / 4 - .025, size]);
+        for (const ex of [-1, 1]) for (const ez of [-1, 1]) b.box(F.crateDark, [o.x + dx + ex * size * .46, y, o.z + ez * size * .46], [size * .1, size + .01, size * .1]);
+        b.box(F.crateDark, [o.x + dx, y + size * .08, o.z + size / 2 + .006], [size * .5, size * .07, .005]);
       }
       return true;
     case 'rack': {

@@ -7,6 +7,7 @@ import type { InhabitantView, MonsterView } from '../sim/contract';
 import { ballGeometry, boxGeometry, materials, mesh, RoomBuilder } from './kit';
 import { roomMaterials as M } from './rooms';
 import { HumanRig } from './rigs';
+import { FK, bunFeet, carcass, facingTo, knob, local, panel, pull } from './furniture-kit';
 import { MonsterRig } from './monster';
 import { ball, box, Gaze, join, painted, taper } from './shapes';
 import { quality } from './quality';
@@ -86,15 +87,20 @@ export function buildHorrorFurniture(b: RoomBuilder, o: WorldObject): boolean {
   switch (o.kind) {
     case 'closet': {
       // A tall wardrobe whose slatted doors face the room (the hallway one faces south, the music one too).
-      b.box(H.wardrobe, [x, h / 2, z - 0.02], [w, h, d - 0.04]);
-      b.box(H.wardrobeDark, [x, h + 0.03, z], [w + 0.08, 0.06, d + 0.06]);
-      const front = z + d / 2;
+      // A tall walnut wardrobe: plinth and cornice, louvred upper doors (the hiding view's slats), panelled lower doors.
+      const f = local(b, x, z, 0), front = d / 2;
+      carcass(f, w, h, d, H.wardrobe);
       for (const side of [-1, 1]) {
-        for (let i = 0; i < 7; i++) b.box(H.wardrobeDark, [x + side * w / 4, 0.55 + i * 0.16, front + 0.005], [w / 2 - 0.1, 0.05, 0.02]);
-        b.box(materials.gold, [x + side * 0.06, h * 0.52, front + 0.02], [0.03, 0.12, 0.03]);
+        const cx = side * w / 4, dw = w / 2 - .06;
+        for (const sx of [-1, 1]) f.box(H.wardrobeDark, [cx + sx * (dw / 2 - .03), h * .58, front + .012], [.06, h * .72, .024]);
+        f.box(H.wardrobeDark, [cx, h * .94, front + .012], [dw, .06, .024]);
+        f.box(FK.shadow, [cx, .55 + 3 * .16, front - .01], [dw - .08, 7 * .16, .01]);
+        for (let i = 0; i < 7; i++) f.box(H.wardrobeDark, [cx, 0.55 + i * 0.16, front + 0.008], [dw - .1, 0.05, 0.03]);
+        panel(f, cx, .3, dw, .32, front, H.wardrobeDark, H.wardrobe);
+        pull(f, side * .07, h * .52, front + .02, .02);
+        f.box(FK.brass, [side * .07, h * .52, front + .035], [.025, .14, .02]);
       }
-      b.box(H.wardrobeDark, [x, h / 2, front + 0.004], [0.025, h - 0.1, 0.02]);
-      b.box(H.wardrobeDark, [x, 0.06, z], [w + 0.04, 0.12, d + 0.02]);
+      f.box(H.wardrobeDark, [0, h / 2, front + 0.01], [0.025, h - 0.2, 0.03]);
       return true;
     }
     case 'curtain': {
@@ -110,14 +116,16 @@ export function buildHorrorFurniture(b: RoomBuilder, o: WorldObject): boolean {
       return true;
     }
     case 'cupboard': {
-      b.box(H.wardrobe, [x, h / 2, z], [w, h, d]);
-      b.box(H.wardrobeDark, [x, h + 0.025, z], [w + 0.06, 0.05, d + 0.04]);
-      const front = z + d / 2;
+      // A housekeeper's cupboard: two tall panelled doors over a drawer, brass knobs, left a finger's gap apart.
+      const f = local(b, x, z, 0), front = d / 2;
+      carcass(f, w, h, d, H.wardrobe);
       for (const side of [-1, 1]) {
-        b.box(H.wardrobeDark, [x + side * w / 4, h * 0.62, front + 0.01], [w / 2 - 0.12, h * 0.55, 0.02]);
-        b.box(H.wardrobeDark, [x + side * w / 4, h * 0.18, front + 0.01], [w / 2 - 0.12, h * 0.22, 0.02]);
-        b.box(materials.gold, [x + side * 0.07, h * 0.55, front + 0.03], [0.03, 0.03, 0.03]);
+        panel(f, side * (w / 4 + .01), h * .6, w / 2 - .07, h * .58, front, H.wardrobeDark, H.wardrobe);
+        knob(f, side * .07, h * .55, front + .02);
       }
+      panel(f, 0, h * .2, w - .12, h * .14, front, H.wardrobeDark, H.wardrobe);
+      pull(f, 0, h * .2, front + .02, .14);
+      f.box(FK.shadow, [0, h * .6, front + .005], [.03, h * .58, .01]);
       return true;
     }
     case 'shelf':
@@ -137,10 +145,16 @@ export function buildHorrorFurniture(b: RoomBuilder, o: WorldObject): boolean {
       return true;
     case 'chest':
       if (o.id !== 'storage-chest') return false;
-      b.box(materials.wood, [x, h / 2 - 0.03, z], [w, h - 0.06, d]);
-      b.box(materials.darkWood, [x, h - 0.03, z], [w + 0.03, 0.08, d + 0.03]);
-      for (const dx of [-0.38, 0.38]) b.box(M.steel, [x + dx, h / 2, z + d / 2 + 0.005], [0.06, h, 0.02]);
-      b.box(materials.gold, [x, h - 0.15, z + d / 2 + 0.015], [0.1, 0.1, 0.02]);
+      // A sea chest: planked sides, iron straps and corners, a hasp, rope handles, bun feet.
+      const f = local(b, x, z, 0);
+      f.box(materials.wood, [0, h / 2 - 0.01, 0], [w, h - 0.08, d]);
+      for (let i = 1; i < 4; i++) f.box(materials.darkWood, [0, i * (h - .08) / 4, d / 2 + .004], [w - .02, .012, .01]);
+      f.box(materials.darkWood, [0, h - 0.03, 0], [w + 0.03, 0.08, d + 0.03]);
+      for (const dx of [-0.38, 0.38]) f.box(FK.iron, [dx, h / 2, d / 2 + 0.008], [0.06, h, 0.02]);
+      for (const sx of [-1, 1]) f.box(FK.iron, [sx * (w / 2 - .03), h / 2, d / 2 + .01], [.07, h - .02, .02]);
+      f.box(FK.brass, [0, h - 0.15, d / 2 + 0.018], [0.1, 0.12, 0.02]);
+      for (const sx of [-1, 1]) f.shape(new THREE.TorusGeometry(.07, .015, 4, 10, Math.PI), FK.cream, [sx * (w / 2 + .01), h * .6, 0], [1, 1, 1], Math.PI / 2);
+      bunFeet(f, w, d, .035);
       return true;
     case 'bush':
       for (const [dx, dy, dz, r, m] of [[-0.4, 0.45, 0, 0.45, H.bush], [0.35, 0.5, 0.05, 0.5, H.bush], [0, 0.85, -0.05, 0.5, H.bushLight], [-0.2, 1.1, 0.1, 0.35, H.bush], [0.3, 1.05, -0.1, 0.38, H.bushLight], [0.05, 0.35, 0.25, 0.4, H.bushLight]] as const) {
@@ -157,8 +171,8 @@ export function buildHorrorFurniture(b: RoomBuilder, o: WorldObject): boolean {
       }
       return true;
     case 'pantry': {
-      b.box(H.pantry, [x, h / 2, z], [w, h, d]);
-      b.box(materials.darkWood, [x, h + 0.025, z], [w + 0.05, 0.05, d + 0.05]);
+      carcass(local(b, x, z, facingTo(-1, 0)), d, h, w, H.pantry);
+      for (const dz of [-d / 4, d / 4 + .02]) panel(local(b, x - w / 2 + .005, z + dz, facingTo(-1, 0)), 0, h * .62, d / 2 - .12, h * .3, 0, materials.darkWood, H.pantry);
       // Its door faces the room (west), left a crack open.
       b.box(materials.darkWood, [x - w / 2 - 0.01, h / 2, z - d / 4], [0.02, h - 0.1, d / 2 - 0.04]);
       b.box(materials.darkWood, [x - w / 2 - 0.01, h / 2, z + d / 4 + 0.02], [0.02, h - 0.1, d / 2 - 0.08]);
@@ -166,7 +180,10 @@ export function buildHorrorFurniture(b: RoomBuilder, o: WorldObject): boolean {
       return true;
     }
     case 'locker':
-      b.box(H.locker, [x, h / 2, z], [w, h, d]);
+      b.box(H.locker, [x, h / 2 + .04, z], [w, h - .08, d]);
+      b.box(FK.iron, [x, .04, z], [w - .02, .08, d - .02]);
+      b.box(H.lockerDark, [x, h + .01, z], [w + .02, .03, d + .02]);
+      for (const y of [h * .3, h * .55]) b.box(H.lockerDark, [x + w / 2 + .004, y, z], [.008, .015, d * .7]);
       for (let i = 0; i < 4; i++) b.box(H.lockerDark, [x + w / 2 + 0.005, h * 0.72 + i * 0.05, z], [0.01, 0.02, d * 0.6]);
       b.box(H.lockerDark, [x + w / 2 + 0.006, h / 2, z - d / 2 + 0.06], [0.012, h - 0.1, 0.02]);
       b.box(M.steel, [x + w / 2 + 0.02, h * 0.48, z + d / 4], [0.03, 0.1, 0.03]);

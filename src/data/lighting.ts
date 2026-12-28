@@ -9,6 +9,8 @@ export interface Practical {
   size: number;
   /** The chandelier supplies its own candle geometry. */
   chandelier?: boolean;
+  /** Hung only in the first-person view: the room view shows no ceiling, so a low chandelier would float mid-frame. */
+  eyesOnly?: boolean;
 }
 
 export interface Lighting {
@@ -93,6 +95,6 @@ export const lighting: Record<Area, Lighting> = {
   music: {
     hemisphere: { sky: 0xffdcb4, ground: 0x2a1820, intensity: 1.65 },
     key: { color: 0xffcf96, intensity: 1.55, azimuth: 36, elevation: 60 },
-    practicals: [{ kind: 'candle', position: [9.75, 3.65, -3.6], color: amber, size: 3.3, chandelier: true }],
+    practicals: [{ kind: 'candle', position: [9.75, 3.65, -3.6], color: amber, size: 3.3, chandelier: true, eyesOnly: true }],
   },
 };

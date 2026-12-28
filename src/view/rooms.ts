@@ -4,6 +4,7 @@ import { AQUARIUM_DIGITS, BOOK_COLORS, type BookColor } from '../data/puzzles';
 import type { HorrorRooms } from './horror';
 import { bake, flowerHead, horrorMaterials } from './horror';
 import { ballGeometry, boxGeometry, materials, mesh, type RoomBuilder } from './kit';
+import { FK, bunFeet, carcass, chair, curvedLeg, facingTo, knob, local, panel, pull, table, top, turnedLeg } from './furniture-kit';
 
 /** Furniture, state-driven objects and hand-held props of the study, aquarium, greenhouse, music room and kitchen. */
 const cylinder = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
@@ -46,32 +47,49 @@ function soupMaterial(dish: readonly string[]): THREE.Material {
 /** Static parts for the newer kinds. Returns false for kinds this module does not draw. */
 export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
   const { x, z, width: w, depth: d, height: h, kind } = o;
-  const legs = (top: number, material: THREE.Material = materials.darkWood) => {
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(material, [x + sx * (w / 2 - 0.06), top / 2, z + sz * (d / 2 - 0.06)], [0.06, top, 0.06]);
+  // Kitchen base units along the west wall: panelled doors facing the room (+x), a scrubbed-oak top.
+  const counter = () => {
+    const f = local(b, x, z, facingTo(1, 0));
+    f.box(FK.cream, [0, .45, -.02], [d - .02, .78, w - .06]);
+    f.box(FK.shadow, [0, .04, .02], [d - .04, .08, w - .06]);
+    for (const s of [-1, 1]) { panel(f, s * d / 4, .46, d / 2 - .08, .62, w / 2 - .05, FK.cream, FK.enamel); knob(f, s * .06, .62, w / 2 - .02); }
+    top(f, .9, d + .02, w + .04, .05, materials.wood, FK.walnut);
   };
-  const counter = () => { b.box(M.cream, [x, 0.43, z], [w, 0.86, d]); b.box(M.steel, [x, 0.88, z], [w, 0.04, d]); };
   switch (kind) {
     case 'chair': {
-      const f = o.facing ?? 0, back = { x: x - Math.sin(f) * (d / 2 - 0.05), z: z - Math.cos(f) * (d / 2 - 0.05) };
-      const across = Math.abs(Math.sin(f)) > 0.5;
-      b.box(materials.wood, [x, h - 0.05, z], [w, 0.1, d]);
-      b.box(materials.darkWood, [back.x, 0.72, back.z], across ? [0.1, 0.55, d] : [w, 0.55, 0.1]);
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(materials.darkWood, [x + sx * 0.2, h / 2, z + sz * 0.2], [0.07, h, 0.07]);
+      chair(local(b, x, z, o.facing ?? 0), Math.min(w, d), Math.min(w, d), h, o.area === 'kitchen' ? materials.wood : FK.velvet);
       return true;
     }
-    case 'desk':
-      b.box(materials.wood, [x, h - 0.03, z], [w, 0.06, d]); legs(h - 0.06);
-      b.box(materials.gold, [x + w / 2 - 0.2, h + 0.02, z - 0.15], [0.14, 0.03, 0.14]);
-      b.box(materials.trim, [x + w / 2 - 0.2, h + 0.22, z - 0.15], [0.03, 0.4, 0.03]);
-      b.shape(cone, M.yellow, [x + w / 2 - 0.2, h + 0.44, z - 0.15], [0.26, 0.18, 0.26]);
+    case 'desk': {
+      // A pedestal writing desk facing the room: drawers on the right, open knee space (a hiding place) on the left.
+      const f = local(b, x, z, 0), ped = .5, px = w / 2 - ped / 2 - .02;
+      top(f, h, w + .04, d + .04, .045, FK.walnut, FK.brassDark);
+      f.box(FK.green, [-.1, h + .002, .02], [w * .55, .004, d * .6]);
+      f.box(FK.walnut, [px, (h - .06) / 2 + .03, 0], [ped, h - .08, d - .04]);
+      for (let i = 0; i < 3; i++) { panel(f, px, .14 + i * .2, ped - .06, .17, d / 2 - .02); pull(f, px, .14 + i * .2, d / 2 + .01, .1); }
+      for (const sz of [-1, 1]) turnedLeg(f, -w / 2 + .06, sz * (d / 2 - .06), h - .05);
+      f.box(FK.walnut, [-w / 4 + .02, h - .1, -d / 2 + .04], [w / 2 + .1, .1, .02]);
+      f.box(FK.walnut, [-w / 2 + .06, h - .1, 0], [.03, .1, d - .12]);
+      // A brass lamp with a green glass shade.
+      const lx = w / 2 - .2, lz = -.15;
+      f.shape(ballGeometry, FK.brass, [lx, h + .01, lz], [.08, .03, .08]);
+      f.box(FK.brass, [lx, h + .17, lz], [.025, .32, .025]);
+      f.shape(cone, roomMaterials.leaf, [lx, h + .36, lz], [.24, .12, .16]);
       return true;
+    }
     case 'pencil':
       b.shape(cylinder, M.sky, [x, h - 0.12, z], [0.1, 0.16, 0.1]);
       for (const [i, m] of [M.tomato, M.yellow, M.leaf, materials.blue].entries()) b.box(m, [x - 0.03 + i * 0.02, h, z + (i % 2) * 0.02], [0.012, 0.12, 0.012]);
       return true;
     case 'bookshelf': {
-      // Against the back wall, books facing the room.
-      b.box(materials.darkWood, [x, h / 2, z], [w, h, d]);
+      // Against the back wall, books facing the room: a glazed-less library case with sides proud of the books.
+      const f = local(b, x, z, 0);
+      f.box(FK.shadow, [0, h / 2, -d / 2 + .03], [w - .04, h, .03]);
+      for (const s of [-1, 1]) f.box(FK.walnut, [s * (w / 2 - .02), h / 2 + .03, .03], [.05, h + .06, d + .06]);
+      f.box(FK.walnut, [0, h + .05, .04], [w + .08, .07, d + .1]);
+      f.box(FK.walnut, [0, h + .1, .05], [w + .12, .03, d + .14]);
+      f.box(FK.brassDark, [0, h + .015, d / 2 + .065], [w - .06, .012, .01]);
+      f.box(FK.shadow, [0, .05, .03], [w - .06, .1, d]);
       // The colours are puzzle data: the clue asks how many of them are red.
       for (let row = 0; row < 4; row++) for (let i = 0; i < 9; i++) {
         const tall = 0.24 + ((i * 7 + row) % 3) * 0.04;
@@ -80,8 +98,14 @@ export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
       for (let row = 0; row < 5; row++) b.box(materials.wood, [x, 0.15 + row * 0.4, z + d / 2 + 0.02], [w, 0.03, 0.05]);
       return true;
     }
-    case 'aquarium':
-      b.box(materials.darkWood, [x, 0.35, z], [w, 0.7, d]);
+    case 'aquarium': {
+      // A panelled walnut stand facing the room (-x), brass-capped corner posts and a hood rail around the tank.
+      const f = local(b, x, z, facingTo(-1, 0));
+      f.box(FK.walnut, [0, .36, 0], [d, .66, w]);
+      f.box(FK.walnut, [0, .69, .01], [d + .04, .04, w + .04]);
+      for (let i = 0; i < 3; i++) panel(f, (i - 1) * d / 3, .37, d / 3 - .08, .44, w / 2, FK.walnut);
+      f.box(FK.shadow, [0, .04, .01], [d - .02, .08, w - .02]);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) f.box(FK.brassDark, [sx * d / 2, 1.07, sz * w / 2], [.035, .76, .035]);
       b.box(M.sand, [x, 0.73, z], [w - 0.06, 0.05, d - 0.06]);
       for (const [px, pz, ph] of [[0.15, -0.9, 0.42], [-0.1, -0.7, 0.3], [0.12, 0.85, 0.5], [-0.15, 0.6, 0.34], [0.2, 0.1, 0.26]]) b.box(M.leaf, [x + px, 0.75 + ph / 2, z + pz], [0.05, ph, 0.05]);
       b.box(materials.trim, [x + 0.1, 0.8, z - 0.2], [0.18, 0.1, 0.14]);
@@ -99,13 +123,16 @@ export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
       for (const sx of [-1, 1]) b.box(materials.darkWood, [x + sx * w / 2, 1.465, z], [0.04, 0.03, d + 0.04]);
       for (const sz of [-1, 1]) b.box(materials.darkWood, [x, 1.465, z + sz * d / 2], [w + 0.04, 0.03, 0.04]);
       return true;
+    }
     case 'bench':
-      b.box(materials.wood, [x, h - 0.04, z], [w, 0.08, d]); legs(h - 0.08);
+      table(local(b, x, z, 0), w, d, h, { top: materials.wood, apron: .06, radius: .032 });
       return true;
-    case 'cabinet':
-      b.box(materials.wood, [x, h / 2, z], [w, h, d]);
-      b.box(materials.darkWood, [x - w / 2 - 0.005, h * 0.55, z], [0.01, 0.06, 0.25]);
+    case 'cabinet': {
+      const f = local(b, x, z, facingTo(-1, 0));
+      carcass(f, d, h, w, FK.walnut);
+      for (const s of [-1, 1]) { panel(f, s * d / 4, h * .5, d / 2 - .06, h - .3, w / 2, FK.walnut); knob(f, s * .05, h * .55, w / 2 + .02); }
       return true;
+    }
     case 'tomato':
       b.shape(cylinder, M.terracotta, [x, 0.2, z], [0.7, 0.4, 0.7]);
       b.shape(cylinder, M.soil, [x, 0.405, z], [0.62, 0.02, 0.62]);
@@ -132,13 +159,21 @@ export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
       b.box(materials.gold, [x, 0.83, z + 0.115], [0.08, 0.06, 0.01]);
       b.box(M.steel, [x + 0.2, 1.12, z - 0.05], [0.015, 0.36, 0.015]);
       return true;
-    case 'piano':
+    case 'piano': {
+      // An upright piano in ebony with a moulded lid, a raised front panel, brass candle sconces and pedals.
+      const f = local(b, x, z, facingTo(-1, 0));
+      f.box(M.black, [0, 1.24, -.12], [d + .06, .05, .52]);
+      panel(f, 0, 1.0, d - .3, .36, .11, M.black);
+      panel(f, 0, .36, d - .3, .4, .12, M.black);
+      for (const s of [-1, 1]) { f.box(FK.brass, [s * (d / 2 - .12), 1.02, .16], [.02, .02, .12]); f.shape(cylinder, M.ivory, [s * (d / 2 - .12), 1.08, .22], [.03, .1, .03]); }
+      for (const px of [-.08, 0, .08]) f.box(FK.brass, [px, .05, .2], [.04, .02, .12]);
       b.box(M.black, [x + 0.12, 0.6, z], [0.46, 1.2, d]);
       b.box(M.black, [x - 0.2, 0.7, z], [0.3, 0.1, d]);
       b.box(M.ivory, [x - 0.22, 0.765, z], [0.24, 0.03, d - 0.12]);
       for (let i = 0; i < 10; i++) if (i % 7 !== 2 && i % 7 !== 6) b.box(M.black, [x - 0.18, 0.79, z - d / 2 + 0.18 + i * 0.15], [0.14, 0.025, 0.05]);
-      for (const sz of [-1, 1]) b.box(M.black, [x - 0.25, 0.32, z + sz * (d / 2 - 0.05)], [0.08, 0.64, 0.08]);
+      for (const sz of [-1, 1]) curvedLeg(local(b, x - 0.25, z + sz * (d / 2 - 0.05), facingTo(-1, 0)), 0, 0, .64, .045, 1, M.black);
       return true;
+    }
     case 'stool':
       b.shape(cylinder, M.black, [x, h - 0.04, z], [0.38, 0.08, 0.38]);
       b.box(M.steel, [x, (h - 0.08) / 2, z], [0.05, h - 0.08, 0.05]);
@@ -153,10 +188,17 @@ export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
       b.shape(cylinder, materials.gold, [x, 0.25, z], [0.66, 0.03, 0.66]);
       for (const a of [0, 2.1, 4.2]) b.box(M.steel, [x + Math.cos(a) * 0.3, 0.12, z + Math.sin(a) * 0.3], [0.03, 0.24, 0.03]);
       return true;
-    case 'fridge':
-      b.box(M.fridge, [x, h / 2, z], [w, h, d]);
-      b.box(materials.trim, [x + w / 2, h * 0.68, z], [0.01, 0.02, d]);
+    case 'fridge': {
+      // A cream enamel ice-box refrigerator on short legs: rounded top, two doors with chrome latches.
+      const f = local(b, x, z, facingTo(1, 0));
+      f.box(M.fridge, [0, h / 2 + .05, 0], [d, h - .14, w]);
+      f.box(M.fridge, [0, h - .04, 0], [d - .05, .08, w - .05]);
+      f.box(FK.enamelDark, [0, h - .085, 0], [d + .01, .015, w + .01]);
+      f.box(FK.enamelDark, [0, h * .66, w / 2 + .003], [d - .02, .015, .01]);
+      for (const y of [h * .82, h * .4]) { f.box(FK.steel, [d / 2 - .12, y, w / 2 + .03], [.035, .16, .03]); f.box(FK.steel, [d / 2 - .12, y, w / 2 + .012], [.06, .04, .02]); }
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) f.box(FK.iron, [sx * (d / 2 - .06), .04, sz * (w / 2 - .06)], [.05, .08, .05]);
       return true;
+    }
     case 'sink':
       counter();
       b.box(M.black, [x + 0.05, 0.891, z], [w - 0.35, 0.02, d - 0.4]);
@@ -171,12 +213,20 @@ export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
       counter();
       b.shape(cylinder, M.ivory, [x + 0.05, 0.98, z], [0.42, 0.16, 0.42]);
       return true;
-    case 'stove':
-      b.box(M.black, [x, 0.43, z], [w, 0.86, d]);
-      b.box(materials.trim, [x, 0.88, z], [w, 0.04, d]);
-      for (const oz of [-0.3, 0.3]) b.shape(cylinder, M.black, [x + 0.05, 0.905, z + oz], [0.3, 0.02, 0.3]);
-      for (const oz of [-0.15, 0.15]) b.box(materials.trim, [x + w / 2 + 0.005, 0.7, z + oz], [0.01, 0.06, 0.06]);
+    case 'stove': {
+      // A black iron kitchen range: oven doors with brass bars, a towel rail, hob rings and a warming shelf.
+      const f = local(b, x, z, facingTo(1, 0));
+      f.box(FK.iron, [0, .45, -.02], [d, .78, w - .04]);
+      f.box(FK.ironLight, [0, .87, 0], [d + .04, .04, w + .02]);
+      f.box(FK.shadow, [0, .04, 0], [d - .04, .08, w - .06]);
+      for (const s of [-1, 1]) { panel(f, s * d / 4, .45, d / 2 - .08, .5, w / 2 - .04, FK.ironLight, FK.iron); f.box(FK.brass, [s * d / 4, .64, w / 2 + .01], [d / 2 - .2, .025, .025]); }
+      f.box(FK.brass, [0, .78, w / 2 + .05], [d - .06, .02, .02]);
+      for (const sx of [-1, 1]) f.box(FK.brass, [sx * (d / 2 - .04), .78, w / 2 + .03], [.02, .02, .05]);
+      for (const oz of [-0.3, 0.3]) { b.shape(cylinder, FK.ironLight, [x + 0.05, 0.9, z + oz], [0.3, 0.02, 0.3]); b.shape(cylinder, FK.iron, [x + 0.05, 0.912, z + oz], [0.2, 0.01, 0.2]); }
+      f.box(FK.iron, [0, 1.25, -w / 2 + .05], [d, .7, .06]);
+      f.box(FK.ironLight, [0, 1.3, -w / 2 + .17], [d - .04, .03, .2]);
       return true;
+    }
     case 'bread':
       b.shape(cylinder, materials.wood, [x, 0.79, z], [0.32, 0.08, 0.32]);
       for (const [px, pz] of [[-0.06, -0.04], [0.07, 0.03], [0, 0.08]]) b.shape(ballGeometry, M.bread, [x + px, 0.86, z + pz], [0.07, 0.05, 0.09]);
@@ -208,6 +258,7 @@ export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
       for (const sx of [-1, 1]) b.box(materials.wood, [x + sx * (w / 2 - wall / 2), inner / 2, z], [wall, inner, d]);
       for (const sz of [-1, 1]) b.box(materials.wood, [x, inner / 2, z + sz * (d / 2 - wall / 2)], [w, inner, wall]);
       for (const dz of [-0.28, 0.28]) for (const sx of [-1, 1]) b.box(roomMaterials.steel, [x + sx * (w / 2 + 0.004), inner / 2, z + dz], [0.012, inner, 0.04]);
+      for (const sz of [-1, 1]) for (const sx of [-1, 1]) b.box(FK.brass, [x + sx * (w / 2 + .004), .06, z + sz * (d / 2 - .04)], [.012, .1, .08]);
       // A dial plate on the front, facing the room.
       b.box(materials.gold, [x - w / 2 - 0.006, h * 0.6, z], [0.012, 0.11, 0.24]);
       for (const dz of [-0.07, 0, 0.07]) b.box(M.ivory, [x - w / 2 - 0.016, h * 0.6, z + dz], [0.012, 0.07, 0.05]);
@@ -221,6 +272,10 @@ export function buildFurniture(b: RoomBuilder, o: WorldObject): boolean {
       b.box(steelBox, [x, h - wall / 2, z], [w, wall, d]);
       b.box(steelBox, [x, 0.04, z], [w, 0.08, d]);
       b.box(roomMaterials.steel, [x, 0.3, z], [w - 2 * wall, 0.02, d - 0.06]);
+      // Cast-iron plinth, a brass maker's band and a moulded top edge.
+      b.box(FK.iron, [x, h + .02, z], [w + .04, .04, d + .04]);
+      for (const sx of [-1, 1]) b.box(FK.brassDark, [x + sx * (w / 2 + .002), h * .82, z], [.006, .03, d - .1]);
+      bunFeet(local(b, x, z, 0), w, d, .035, FK.iron);
       return true;
     }
     case 'note':
