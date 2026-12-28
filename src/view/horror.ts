@@ -7,7 +7,12 @@ import type { InhabitantView, MonsterView } from '../sim/contract';
 import { ballGeometry, boxGeometry, materials, mesh, RoomBuilder } from './kit';
 import { roomMaterials as M } from './rooms';
 import { HumanRig } from './rigs';
+import { MonsterRig } from './monster';
+import { ball, box, Gaze, join, painted, taper } from './shapes';
+import { quality } from './quality';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+export { MonsterRig };
 
 /** Merge a group's direct mesh children into one mesh per material (one draw call each), keeping their placement. */
 export function bake(group: THREE.Group): void {
@@ -57,20 +62,17 @@ const lambert = (color: number) => new THREE.MeshLambertMaterial({ color });
 const glow = (color: number, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
 const cylinder = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
 const cone = new THREE.ConeGeometry(0.5, 1, 10);
-const disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
 const obj = (id: string): WorldObject => OBJECTS.find(o => o.id === id)!;
+const lintels = CONNECTIONS.filter(k => k.height < 2.4).map(openingCentre);
 const smooth = (n: number) => { const t = Math.max(0, Math.min(1, n)); return t * t * (3 - 2 * t); };
 const H = {
-  cloak: lambert(0x1e1828), cloakDark: lambert(0x120e19), limb: lambert(0x3a2f4a), void: new THREE.MeshBasicMaterial({ color: 0x050308 }),
-  eye: glow(0xffc444), eyeHalo: glow(0xffb03a, 0.32), aura: new THREE.MeshBasicMaterial({ color: 0x0c0812, transparent: true, opacity: 0.42, depthWrite: false }),
+  void: new THREE.MeshBasicMaterial({ color: 0x050308 }),
   curse: glow(0xb067ff, 0.75), curseSoft: glow(0x9a4dff, 0.28), thorn: lambert(0x3d2a4f), vine: lambert(0x35503a), vineDark: lambert(0x253a2b),
   iron: lambert(0x2d3238), ironLight: lambert(0x4b535c), stone: lambert(0x9a948a), stoneDark: lambert(0x6e6a62), stairWood: lambert(0x7a5236),
-  burlap: lambert(0xd9c08a), straw: lambert(0xe9c95a), hatStraw: lambert(0xd8b35c), patch: lambert(0x7d9c5a), stitch: lambert(0x4a3622),
+  straw: lambert(0xe9c95a), hatStraw: lambert(0xd8b35c),
   ghost: new THREE.MeshLambertMaterial({ color: 0xdff4ff, emissive: 0x3d5f78, transparent: true, opacity: 0.62, depthWrite: false }),
   ghostEye: new THREE.MeshBasicMaterial({ color: 0x23324a, transparent: true, opacity: 0.85, depthWrite: false }),
-  light: new THREE.MeshBasicMaterial({ color: 0xfff1b8, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
-  spark: new THREE.MeshBasicMaterial({ color: 0xfff6d0 }), sparkGold: new THREE.MeshBasicMaterial({ color: 0xffcf4a }),
-  charm: glow(0xffd36b), charmSoft: glow(0xffc65a, 0.25), white: lambert(0xf6f3ec), apron: lambert(0xffffff), scarf: lambert(0xd9473a),
+  charm: glow(0xffd36b), charmSoft: glow(0xffc65a, 0.25),
   fabric: lambert(0x8e3b4c), fabricDark: lambert(0x6d2c3a), wardrobe: lambert(0x6b4a33), wardrobeDark: lambert(0x4e3524),
   pantry: lambert(0xb9894f), locker: lambert(0x6d8ea0), lockerDark: lambert(0x50707f), bush: lambert(0x2f7a3c), bushLight: lambert(0x4f9a4c),
   cornLeaf: lambert(0x6aa84f), corn: lambert(0xf2c838), night: new THREE.MeshBasicMaterial({ color: 0x232a4a }), ceiling: lambert(0x3a3240),
@@ -175,221 +177,247 @@ export function buildHorrorFurniture(b: RoomBuilder, o: WorldObject): boolean {
   return false;
 }
 
-/** The monster: a tall, stooped shadow in a ragged cloak with long arms and two warm glowing eyes. Original design. */
-export class MonsterRig {
-  readonly root = new THREE.Group();
-  private body = new THREE.Group();
-  private head = new THREE.Group();
-  private hem = new THREE.Group();
-  private face = new THREE.Group();
-  private arms: { upper: THREE.Group; lower: THREE.Group }[] = [];
-  private eyes: THREE.Mesh[] = [];
-  private halos: THREE.Mesh[] = [];
-  private aura: THREE.Mesh;
-  private stoop = 0;
-  private alert = 0;
-  constructor() {
-    this.root.add(this.body);
-    this.aura = mesh(this.root, disc, H.aura, [0, 0.03, 0], [0.62, 1, 0.55]);
-    this.aura.renderOrder = 1;
-    mesh(this.body, cone, H.cloak, [0, 0.82, 0], [0.95, 1.5, 0.8]);
-    mesh(this.body, boxGeometry, H.cloak, [0, 1.55, -0.02], [0.62, 0.5, 0.42]);
-    mesh(this.body, ballGeometry, H.cloakDark, [0, 1.42, 0.05], [0.36, 0.42, 0.3]);
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2;
-      const shred = mesh(this.hem, boxGeometry, i % 2 ? H.cloakDark : H.cloak, [Math.sin(a) * 0.4, 0.14, Math.cos(a) * 0.34], [0.16, 0.36, 0.05]);
-      shred.rotation.set(Math.sin(i * 2.3) * 0.25, a, 0);
-    }
-    this.body.add(this.hem);
-    this.head.position.set(0, 1.86, 0.1);
-    this.body.add(this.head);
-    mesh(this.head, boxGeometry, H.cloak, [0, 0.04, -0.02], [0.46, 0.5, 0.46]);
-    mesh(this.head, cone, H.cloak, [0, 0.36, -0.08], [0.4, 0.3, 0.4]).rotation.x = -0.35;
-    mesh(this.head, boxGeometry, H.void, [0, 0, 0.21], [0.34, 0.36, 0.06]);
-    for (const side of [-1, 1]) {
-
-      const upper = new THREE.Group(), lower = new THREE.Group();
-      upper.position.set(side * 0.36, 1.68, 0.02);
-      mesh(upper, boxGeometry, H.cloak, [0, -0.26, 0], [0.13, 0.55, 0.13]);
-      lower.position.set(0, -0.52, 0);
-      mesh(lower, boxGeometry, H.limb, [0, -0.27, 0], [0.08, 0.55, 0.08]);
-      for (const f of [-1, 0, 1]) mesh(lower, boxGeometry, H.limb, [f * 0.035, -0.62, 0.02], [0.025, 0.16, 0.025]).rotation.x = -0.2;
-      bake(lower);
-      upper.add(lower); this.body.add(upper);
-      this.arms.push({ upper, lower });
-    }
-    // Both eyes are one mesh, and both halos another: they flare together.
-    const pair = (sx: number, sy: number, sz: number, z: number) => mergeGeometries([-1, 1].map(side => ballGeometry.clone().scale(sx, sy, sz).translate(side * 0.085, 0, z)))!;
-    const eyes = new THREE.Mesh(pair(.045, .032, .02, .25), H.eye), halos = new THREE.Mesh(pair(.09, .07, .01, .24), H.eyeHalo);
-    eyes.position.y = halos.position.y = 0.03; halos.renderOrder = 2;
-    this.face.add(eyes, halos); this.eyes.push(eyes); this.halos.push(halos);
-    this.head.add(this.face);
-    // Static parts merge into one draw per material; arms, hem, head and eyes still move.
-    bake(this.body); bake(this.head); bake(this.hem);
-    // Its dark aura on the floor is its shadow; it casts none (shadow draws are budgeted for the furniture and the player).
+/** The chef's shroud has a soft, uneven edge. Fade the cloth into the air in vertex alpha. */
+function veil() {
+  const cloth = new THREE.CylinderGeometry(0.22, 0.33, 0.82, 24, 5, true);
+  const position = cloth.attributes.position;
+  const colors = new THREE.BufferAttribute(new Float32Array(position.count * 4), 4);
+  for (let i = 0; i < position.count; i++) {
+    const t = 0.5 - position.getY(i) / 0.82;
+    const angle = Math.atan2(position.getX(i), position.getZ(i));
+    const fold = Math.sin(angle * 6 + t);
+    position.setXYZ(i, position.getX(i) * (1 + fold * 0.09),
+      position.getY(i) + 0.84 + t * t * (0.11 * fold + 0.06 * Math.sin(angle * 3)),
+      position.getZ(i) - t * t * 0.14);
+    colors.setXYZW(i, 0.57 + fold * 0.1, 0.8, 1, 1 - t * t);
   }
-  /** `crouch` 0..1 ducks under a door lintel. */
-  pose(clip: string, time: number, crouch: number) {
-    const walking = /walk|chase|search/.test(clip);
-    const speed = clip === 'chase' ? 9 : 5;
-    const sway = Math.sin(time * speed);
-    this.alert += ((clip === 'alert' || clip === 'chase' || clip === 'grab' ? 1 : 0) - this.alert) * 0.15;
-    const lean = clip === 'chase' ? 0.32 : clip === 'sniff' ? 0.55 : clip === 'grab' ? 0.25 : clip === 'alert' ? -0.12 : 0.1;
-    this.stoop += (Math.max(crouch * 0.45, 0) - this.stoop) * 0.2;
-    this.body.rotation.set(lean + this.stoop, 0, walking ? sway * 0.05 : Math.sin(time * 1.3) * 0.02);
-    this.body.position.y = (walking ? Math.abs(sway) * 0.05 : Math.sin(time * 1.6) * 0.02) - this.stoop * 0.25 + (clip === 'alert' ? 0.12 : 0);
-    this.body.scale.y = 1 - this.stoop * 0.35;
-    this.head.rotation.set(clip === 'sniff' ? 0.3 + Math.sin(time * 10) * 0.08 : 0,
-      clip === 'look' || clip === 'search' ? Math.sin(time * 1.4) * 0.8 : clip === 'listen' ? 0.4 : 0,
-      clip === 'listen' ? 0.35 : 0);
-    this.hem.rotation.set(Math.sin(time * (walking ? 7 : 2)) * (walking ? 0.12 : 0.04), Math.sin(time * (walking ? 5 : 1.5)) * 0.12, 0);
-    this.hem.scale.y = 1 + Math.sin(time * (walking ? 9 : 2.5)) * 0.06;
-    this.arms.forEach(({ upper, lower }, i) => {
-      const side = i ? 1 : -1;
-      let swing = walking ? Math.sin(time * speed + i * Math.PI) * 0.35 : Math.sin(time * 1.2 + i) * 0.06, out = 0.12, bend = -0.25;
-      if (clip === 'chase') { swing = -0.7 + Math.sin(time * speed + i * Math.PI) * 0.2; bend = -0.1; }
-      if (clip === 'alert') { swing = -2.3; out = 0.65; bend = -0.5; }
-      if (clip === 'grab') { swing = -1.45 + Math.sin(time * 6) * 0.05; out = 0.05; bend = -0.15; }
-      if (clip === 'sniff') { swing = -0.35; bend = -0.6; }
-      upper.rotation.set(swing, 0, side * out);
-      lower.rotation.set(bend, 0, 0);
-    });
-    const flare = 1 + this.alert * 0.6 + Math.max(0, Math.sin(time * 3)) * 0.08;
-    this.eyes.forEach(eye => eye.scale.set(flare, clip === 'alert' ? 1.4 : 1, 1));
-    (H.eye.color as THREE.Color).setRGB(1, 0.77 - this.alert * 0.4, 0.27 - this.alert * 0.15);
-    this.halos.forEach(halo => halo.scale.set(flare, flare, 1));
-  }
+  cloth.setAttribute('color', colors);
+  cloth.computeVertexNormals();
+  return new THREE.Mesh(cloth, new THREE.MeshLambertMaterial({
+    vertexColors: true, transparent: true, depthWrite: false, emissive: 0x3d5f78,
+  }));
 }
 
-/** The chef's cursed form: a small floating ghost who still wears a wisp of a cook's hat. */
 export class GhostRig {
   readonly root = new THREE.Group();
   private body = new THREE.Group();
-  private eyes: THREE.Mesh[] = [];
+  private head = new THREE.Group();
+  private gaze = new Gaze();
+  private shroud = veil();
+  private trail: THREE.Mesh;
+  private eyes: THREE.Mesh;
   private mouth: THREE.Mesh;
   private hands: THREE.Mesh[] = [];
   readonly materials: THREE.Material[] = [];
+  private lastTime = -1;
+
   constructor() {
     const skin = H.ghost.clone(), eye = H.ghostEye.clone();
-    this.materials.push(skin, eye);
+    this.materials.push(skin, eye, this.shroud.material);
     this.root.add(this.body);
-    mesh(this.body, ballGeometry, skin, [0, 1.15, 0], [0.32, 0.36, 0.3]);
-    const tail = mesh(this.body, cone, skin, [0, 0.7, -0.02], [0.52, 0.65, 0.46]);
-    tail.rotation.x = Math.PI;
-    mesh(this.body, cylinder, skin, [0, 1.55, -0.02], [0.24, 0.16, 0.24]);
-    mesh(this.body, ballGeometry, skin, [0, 1.68, -0.02], [0.2, 0.13, 0.2]);
-    for (const side of [-1, 1]) {
-      this.eyes.push(mesh(this.body, ballGeometry, eye, [side * 0.1, 1.2, 0.27], [0.05, 0.075, 0.02]));
-      this.hands.push(mesh(this.body, ballGeometry, skin, [side * 0.36, 0.98, 0.08], [0.09, 0.09, 0.09]));
+    this.body.add(this.head, this.shroud);
+    this.head.position.y = 1.22;
+    const hat = [taper(0xe6d8bb, 0, 0.34, -0.04, 0.151, 0.166, 0.14)];
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI * 0.4;
+      hat.push(ball(0xe6d8bb, Math.sin(a) * 0.11, 0.424, Math.cos(a) * 0.11 - 0.04, 0.104, 0.091, 0.103));
     }
-    this.mouth = mesh(this.body, ballGeometry, eye, [0, 1.05, 0.28], [0.045, 0.04, 0.02]);
+    const cap = skin.clone();
+    cap.vertexColors = true;
+    this.head.add(new THREE.Mesh(join(ball(0xdff4ff, 0, 0, 0, 0.31, 0.32, 0.28), ...hat), cap));
+    this.eyes = new THREE.Mesh(join(...[-1, 1].map(side =>
+      ball(0xffffff, side * 0.106, 0, 0.262, 0.043, 0.065, 0.019))), eye);
+    this.eyes.position.y = 0.025;
+    this.mouth = mesh(this.head, ballGeometry, eye, [0, -0.085, 0.27], [0.04, 0.041, 0.017]);
+    this.head.add(this.eyes);
+    for (const side of [-1, 1]) {
+      this.hands.push(mesh(this.body, ballGeometry, skin, [side * 0.33, 0.98, 0.08], [0.087, 0.115, 0.082]));
+    }
+    this.materials.push(cap);
+    const mist = H.ghost.clone();
+    this.materials.push(mist);
+    this.trail = new THREE.Mesh(join(
+      ball(0xffffff, 0, 0.63, -0.23, 0.17, 0.19, 0.2),
+      ball(0xffffff, 0.04, 0.54, -0.5, 0.095, 0.09, 0.16),
+      ball(0xffffff, 0.08, 0.62, -0.73, 0.046, 0.046, 0.087)), mist);
+    this.body.add(this.trail);
   }
+
+  setGaze(target: THREE.Vector3 | null) { this.gaze.set(target); }
+
   pose(clip: string, time: number, fade = 1) {
-    const bob = Math.sin(time * 2.1) * 0.08;
+    const dt = this.lastTime < 0 ? 0.1 : THREE.MathUtils.clamp(time - this.lastTime, 0, 0.1);
+    this.lastTime = time;
     const sad = clip === 'sad', sniff = clip === 'sniff', taste = clip === 'taste';
-    this.body.position.y = bob + (sad ? -0.12 : 0);
-    this.body.rotation.set(sniff ? 0.35 : taste ? 0.25 : sad ? 0.25 : 0, sniff ? Math.sin(time * 4) * 0.25 : 0, Math.sin(time * 1.3) * 0.06);
-    this.eyes.forEach(e => { e.scale.y = sad ? 0.03 : 0.075; e.position.y = sad ? 1.18 : 1.2; });
-    this.mouth.scale.set(taste ? 0.06 : 0.045, taste ? 0.06 + Math.abs(Math.sin(time * 9)) * 0.03 : sad ? 0.015 : 0.04, 0.02);
-    this.hands.forEach((h, i) => { h.position.y = 0.98 + (taste || sniff ? 0.2 : 0) + Math.sin(time * 2.4 + i) * 0.04; h.position.z = taste ? 0.25 : 0.08; });
-    (this.materials[0] as THREE.MeshLambertMaterial).opacity = 0.62 * fade;
-    (this.materials[1] as THREE.MeshBasicMaterial).opacity = 0.85 * fade;
+    const bob = Math.sin(time * 2.1) * 0.08;
+    this.body.position.y = bob - (sad ? 0.12 : 0);
+    this.body.rotation.z = Math.sin(time * 1.3) * 0.06;
+    this.gaze.apply(this.head, 1 - Math.exp(-dt * 7), sniff ? Math.sin(time * 4) * 0.25 : 0,
+      sniff ? 0.35 : taste || sad ? 0.25 : 0, sad ? -0.12 : 0);
+    this.shroud.rotation.y = 0.17 * Math.sin(time * 1.6);
+    this.trail.rotation.y = 0.16 * Math.sin(time * 1.8);
+    this.trail.position.y = -bob * 0.56;
+    this.eyes.scale.y = sad || time % 3.9 < 0.12 ? 0.36 : 1;
+    this.mouth.scale.y = taste ? 0.06 + Math.abs(Math.sin(time * 9)) * 0.03 : sad ? 0.014 : 0.04;
+    for (let i = 0; i < 2; i++) {
+      const hand = this.hands[i];
+      hand.position.y = 0.98 + (taste || sniff ? 0.2 : 0) + Math.sin(time * 2.4 + i) * 0.04;
+      hand.position.z = taste ? 0.25 : 0.08;
+    }
+    this.materials[0].opacity = 0.74 * fade;
+    this.materials[1].opacity = 0.92 * fade;
+    this.materials[2].opacity = 0.65 * fade;
+    this.materials[3].opacity = 0.74 * fade;
+    this.materials[4].opacity = 0.24 * fade;
   }
 }
 
-/** The gardener's cursed form: a scarecrow in his straw hat and patched green shirt. */
+/** Sewn details and straw are part of the two moving pieces. */
 export class ScarecrowRig {
   readonly root = new THREE.Group();
   private head = new THREE.Group();
   private frame = new THREE.Group();
+  private cloth: THREE.MeshLambertMaterial;
+  private sack: THREE.MeshLambertMaterial;
+
   constructor() {
     this.root.add(this.frame);
-    mesh(this.frame, cylinder, M.soil, [0, 0.04, 0], [0.5, 0.08, 0.42]);
-    mesh(this.frame, boxGeometry, materials.darkWood, [0, 0.8, -0.04], [0.07, 1.6, 0.07]);
-    mesh(this.frame, boxGeometry, materials.darkWood, [0, 1.3, -0.04], [1.05, 0.06, 0.06]);
-    mesh(this.frame, boxGeometry, H.patch, [0, 1.12, 0], [0.42, 0.5, 0.24]);
-    mesh(this.frame, boxGeometry, M.leaf, [0.08, 1.05, 0.125], [0.12, 0.12, 0.01]);
-    for (const side of [-1, 1]) {
-      mesh(this.frame, boxGeometry, H.patch, [side * 0.33, 1.3, 0], [0.26, 0.15, 0.16]);
-      for (const dy of [-0.05, 0, 0.05]) mesh(this.frame, boxGeometry, H.straw, [side * 0.5, 1.3 + dy, 0], [0.1, 0.025, 0.04]).rotation.z = dy * 4 * side;
-      mesh(this.frame, boxGeometry, H.straw, [side * 0.08, 0.84, 0.02], [0.04, 0.12, 0.04]);
-    }
-    this.head.position.set(0, 1.42, 0);
     this.frame.add(this.head);
-    mesh(this.head, ballGeometry, H.burlap, [0, 0.16, 0.02], [0.19, 0.2, 0.18]);
+    this.head.position.set(0, 1.42, 0);
+    const straw = 0xe9c95a, hat = 0xd8b35c, thread = 0x4a3622;
+    const coat = [
+      taper(0x5a3826, 0, 0.04, 0, 0.23, 0.27, 0.08, 0.86),
+      taper(0x3b2418, 0, 0.8, -0.04, 0.036, 0.045, 1.6),
+      box(0x3b2418, 0, 1.3, -0.04, 1.05, 0.06, 0.06),
+      taper(0x7d9c5a, 0, 1.115, 0, 0.211, 0.245, 0.5, 0.59),
+      taper(0x5a3826, 0, 0.95, 0, 0.242, 0.247, 0.053, 0.61),
+      box(0x23402f, 0, 0, 0, 0.122, 0.108, 0.025).rotateZ(0.08).translate(0.093, 1.095, 0.13),
+    ];
+    const face = [
+      ball(0xd9c08a, 0, 0.17, 0.02, 0.212, 0.211, 0.19),
+      taper(hat, 0, 0.324, 0, 0.329, 0.335, 0.033),
+      taper(hat, 0, 0.398, 0, 0.17, 0.191, 0.139),
+      taper(0x23402f, 0, 0.364, 0, 0.193, 0.2, 0.045),
+      ball(0xb08a3e, 0, 0.165, 0.203, 0.024, 0.025, 0.017),
+    ];
     for (const side of [-1, 1]) {
-      const stitchA = mesh(this.head, boxGeometry, H.stitch, [side * 0.07, 0.2, 0.19], [0.06, 0.012, 0.01]); stitchA.rotation.z = 0.7;
-      const stitchB = mesh(this.head, boxGeometry, H.stitch, [side * 0.07, 0.2, 0.19], [0.06, 0.012, 0.01]); stitchB.rotation.z = -0.7;
+      coat.push(taper(0x7d9c5a, 0, 0, 0, 0.08, 0.108, 0.3).rotateZ(side * Math.PI / 2).translate(side * 0.32, 1.3, 0));
+      for (let i = 0; i < 7; i++) {
+        const angle = (i - 3) * 0.21;
+        coat.push(taper(straw, 0, 0, 0, 0.005, 0.014, 0.17 + 0.025 * (i % 3))
+          .rotateZ(side * (Math.PI / 2 + angle)).translate(side * 0.515, 1.3 + angle * 0.04, 0.012 * (i % 3)));
+        face.push(taper(straw, 0, 0, 0, 0.004, 0.015, 0.14 + 0.02 * (i % 2))
+          .rotateZ(side * (1.95 + angle)).translate(side * 0.194, 0.248, -0.09 + i * 0.032));
+      }
+      for (const slope of [-0.7, 0.7]) {
+        face.push(box(thread, 0, 0, 0, 0.075, 0.015, 0.012).rotateZ(slope).translate(side * 0.078, 0.211, 0.191));
+      }
+      coat.push(taper(straw, side * 0.1, 0.824, 0.028, 0.029, 0.011, 0.146));
     }
-    mesh(this.head, boxGeometry, H.stitch, [0, 0.09, 0.19], [0.1, 0.01, 0.01]);
-    mesh(this.head, cylinder, H.hatStraw, [0, 0.31, 0], [0.5, 0.025, 0.5]);
-    mesh(this.head, cylinder, H.hatStraw, [0, 0.38, 0], [0.24, 0.13, 0.24]);
-    mesh(this.head, cylinder, M.leaf, [0, 0.335, 0], [0.25, 0.03, 0.25]);
-    for (const dx of [-0.1, 0, 0.1]) mesh(this.head, boxGeometry, H.straw, [dx, 0.0, 0.1], [0.03, 0.08, 0.03]);
-    bake(this.frame); bake(this.head);
-    this.root.traverse(part => { part.castShadow = false; });
+    for (let i = -3; i <= 3; i++) {
+      const x = i * 0.023, y = 0.09 + x * x * 3;
+      const z = 0.02 + 0.19 * Math.sqrt(1 - (x / 0.212) ** 2 - ((y - 0.17) / 0.211) ** 2);
+      face.push(box(thread, x, y, z, 0.026, 0.008, 0.012), box(thread, x, y, z, 0.008, 0.031, 0.013));
+    }
+    this.cloth = painted(this.frame, ...coat).material;
+    this.sack = painted(this.head, ...face).material;
+    this.cloth.transparent = this.sack.transparent = true;
   }
-  pose(clip: string, time: number, flowerSide: number) {
+
+  pose(clip: string, time: number, flowerSide: number, fade = 1) {
     const tremble = clip === 'tremble' ? Math.sin(time * 40) * 0.03 : 0;
-    const target = clip === 'still' ? { x: 0.55, y: 0 } : clip === 'turn' ? { x: 0.05, y: flowerSide * 0.9 } : { x: 0, y: 0 };
-    this.head.rotation.x += (target.x - this.head.rotation.x) * 0.06;
-    this.head.rotation.y += (target.y - this.head.rotation.y) * 0.06;
+    const pitch = clip === 'still' ? 0.55 : clip === 'turn' ? 0.05 : 0;
+    const yaw = clip === 'turn' ? flowerSide * 0.9 : 0;
+    this.head.rotation.x += (pitch - this.head.rotation.x) * 0.06;
+    this.head.rotation.y += (yaw - this.head.rotation.y) * 0.06;
     this.head.rotation.z = tremble * 2 + (clip === 'lift' ? Math.sin(time * 1.5) * 0.06 : 0);
     this.frame.rotation.z = tremble;
+    this.cloth.opacity = this.sack.opacity = fade;
   }
 }
 
-/** A restored person: the shared human rig, plus their hat and work clothes. */
 function restoredRig(id: string): HumanRig {
-  if (id === 'gardener') {
-    const rig = new HumanRig(0x5f9a4c, 0x8b6a4a);
-    mesh(rig.body, cylinder, H.hatStraw, [0, 0.86, 0], [0.5, 0.03, 0.5]);
-    mesh(rig.body, cylinder, H.hatStraw, [0, 0.93, 0], [0.3, 0.12, 0.3]);
-    mesh(rig.body, cylinder, M.leaf, [0, 0.885, 0], [0.31, 0.03, 0.31]);
-    mesh(rig.body, boxGeometry, lambert(0x6b4a2f), [0, 0.12, 0.13], [0.36, 0.28, 0.02]);
-    return rig;
-  }
-  const rig = new HumanRig(0xf6f3ec, 0x6b3a2a);
-  mesh(rig.body, cylinder, H.white, [0, 0.92, -0.01], [0.27, 0.22, 0.27]);
-  mesh(rig.body, ballGeometry, H.white, [0, 1.06, -0.01], [0.19, 0.11, 0.19]);
-  mesh(rig.body, boxGeometry, H.scarf, [0, 0.45, 0.13], [0.16, 0.07, 0.02]);
-  mesh(rig.body, boxGeometry, H.apron, [0, 0.12, 0.135], [0.34, 0.38, 0.02]);
-  return rig;
+  return id === 'gardener' ? new HumanRig(0x5f9a4c, 0x8b6a4a) : new HumanRig(0xf6f3ec, 0x6b3a2a);
 }
 
-/** Sparkles, a column of light and a ring: the magical change back into a person. */
+/** One pool for both inhabitants. The same three draws cover ambient wisps and restoration. */
 class TransformFx {
   readonly group = new THREE.Group();
   private column: THREE.Mesh;
   private ring: THREE.Mesh;
   private sparks: THREE.InstancedMesh;
-  private m = new THREE.Matrix4();
+  private matrix = new THREE.Matrix4();
+  private tint = new THREE.Color();
+  private count = 0;
+
   constructor() {
-    this.column = mesh(this.group, new THREE.CylinderGeometry(0.5, 0.7, 1, 20, 1, true), H.light, [0, 1.6, 0], [1, 3.2, 1]);
-    this.ring = mesh(this.group, new THREE.RingGeometry(0.55, 0.75, 32).rotateX(-Math.PI / 2), H.light, [0, 0.04, 0], [1, 1, 1]);
-    this.sparks = new THREE.InstancedMesh(boxGeometry, H.sparkGold, 40);
+    const beam = new THREE.CylinderGeometry(0.38, 0.63, 2.65, 24, 8, true);
+    const colors = new THREE.BufferAttribute(new Float32Array(beam.attributes.position.count * 4), 4);
+    for (let i = 0; i < colors.count; i++) {
+      const y = beam.attributes.position.getY(i) / 2.65 + 0.5;
+      colors.setXYZW(i, 1, 0.83, 0.54, Math.sin(Math.PI * y) * (1 - y));
+    }
+    beam.setAttribute('color', colors);
+    const light = new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.column = mesh(this.group, beam, light, [0, 1.33, 0], [1, 1, 1]);
+    this.ring = mesh(this.group, new THREE.RingGeometry(0.94, 1, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffe9a7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+      [0, 0.045, 0], [1, 1, 1]);
+    const mote = new THREE.OctahedronGeometry(1);
+    this.sparks = new THREE.InstancedMesh(mote, new THREE.MeshBasicMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }), 144);
     this.sparks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.sparks.setColorAt(0, this.tint);
     this.sparks.frustumCulled = false;
     this.group.add(this.sparks);
     this.group.visible = false;
   }
-  update(progress: number, time: number) {
-    this.group.visible = progress > 0 && progress < 1;
-    if (!this.group.visible) return;
-    const swell = smooth(progress / 0.55), fadeOut = 1 - smooth((progress - 0.7) / 0.3);
-    const flash = Math.exp(-Math.pow((progress - 0.6) / 0.06, 2));
-    H.light.opacity = (0.18 + swell * 0.35 + flash * 0.45) * fadeOut;
-    this.column.scale.set(0.4 + swell * 0.8 + flash * 0.5, 3.2, 0.4 + swell * 0.8 + flash * 0.5);
-    this.ring.scale.setScalar(0.6 + progress * 1.6);
-    for (let i = 0; i < 40; i++) {
-      const a = i * 2.399 + time * (2 + (i % 3));
-      const r = (0.9 - swell * 0.45) + Math.sin(i) * 0.1 + flash * 0.8;
-      const y = ((i * 0.13 + progress * 2.2) % 2.4);
-      const s = (0.03 + (i % 4) * 0.012) * fadeOut;
-      this.m.makeRotationY(a).scale(new THREE.Vector3(s, s * 2.2, s)).setPosition(Math.cos(a) * r, y, Math.sin(a) * r);
-      this.sparks.setMatrixAt(i, this.m);
+
+  begin() {
+    this.count = 0;
+    this.column.visible = this.ring.visible = false;
+  }
+
+  add(person: InhabitantView, time: number) {
+    const changing = person.form === 'transforming';
+    const p = changing ? person.transform : 0;
+    const swell = smooth(p / 0.55);
+    const fade = 1 - smooth((p - 0.7) / 0.3);
+    const flash = Math.exp(-(((p - 0.6) / 0.075) ** 2));
+    if (changing) {
+      this.column.visible = true;
+      this.column.position.set(person.x, 1.33, person.z);
+      const width = 0.8 + 0.35 * swell + 0.6 * flash;
+      this.column.scale.set(width, 1, width);
+      (this.column.material as THREE.Material).opacity = (0.22 + 0.46 * swell + 0.9 * flash) * fade;
+      this.ring.visible = p > 0.48;
+      this.ring.position.set(person.x, 0.045, person.z);
+      this.ring.scale.setScalar(0.25 + 1.35 * smooth((p - 0.48) / 0.4));
+      (this.ring.material as THREE.Material).opacity = smooth((p - 0.48) / 0.12) * fade * 0.72;
     }
+    const total = Math.round((changing ? 48 : 8) * quality().particleScale);
+    for (let i = 0; i < total; i++) {
+      const age = (i / total + time * (changing ? 0.69 : 0.24)) % 1;
+      const a = i * 2.399 + time * (changing ? 4 : 1) + age * 3;
+      const r = 0.51 + 0.13 * Math.sin(i * 2.4) + (changing ? 0.42 - 0.57 * swell + flash * 0.48 : 0);
+      const s = (0.019 + i % 4 * 0.007) * Math.sin(age * Math.PI) * fade;
+      this.matrix.makeScale(s, s * (i % 3 ? 1.5 : 3.6), s);
+      this.matrix.setPosition(person.x + Math.cos(a) * r, 0.12 + age * (changing ? 2.48 : 1.67), person.z + Math.sin(a) * r);
+      this.sparks.setMatrixAt(this.count, this.matrix);
+      this.tint.setHex(changing ? (i % 3 ? 0xffb661 : 0xfff5d3) : 0x8fa6d8);
+      this.sparks.setColorAt(this.count++, this.tint.multiplyScalar(changing ? 1 : 0.62));
+    }
+  }
+
+  end() {
+    this.group.visible = this.count > 0;
+    this.sparks.count = this.count;
+    if (!this.count) return;
     this.sparks.instanceMatrix.needsUpdate = true;
+    this.sparks.instanceColor!.needsUpdate = true;
   }
 }
 
@@ -407,7 +435,7 @@ export class HorrorProps {
   private charm = new THREE.Group();
   private letter = new THREE.Group();
   private opening = { cellar: 0, gate: 0, vines: 1 };
-  private wasRestored = new Set<string>();
+  private playerEyes = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, groups: Map<Area, THREE.Group>) {
     scene.add(this.monster.root, this.ghost.root, this.scarecrow.root, this.fx.group);
@@ -453,7 +481,20 @@ export class HorrorProps {
     this.seal.rotation.y = Math.PI;
     mesh(this.seal, new THREE.RingGeometry(0.42, 0.47, 40), H.curse, [0, 0, 0], [1, 1, 1]);
     mesh(this.seal, new THREE.RingGeometry(0.25, 0.28, 6), H.curse, [0, 0, 0.002], [1, 1, 1]);
-    for (let i = 0; i < 6; i++) { const ray = mesh(this.seal, boxGeometry, H.curse, [Math.sin(i * Math.PI / 3) * 0.35, Math.cos(i * Math.PI / 3) * 0.35, 0.001], [0.03, 0.18, 0.004]); ray.rotation.z = -i * Math.PI / 3; }
+    // Six forked marks share the luminous ring's baked mesh.
+    for (let i = 0; i < 6; i++) {
+      const angle = i * Math.PI / 3;
+      const mark = new THREE.Group();
+      mark.rotation.z = -angle;
+      mesh(mark, boxGeometry, H.curse, [0, 0.353, 0.002], [0.018, 0.14, 0.004]);
+      for (const side of [-1, 1]) {
+        mesh(mark, boxGeometry, H.curse, [side * 0.033, 0.344, 0.002], [0.015, 0.094, 0.004]).rotation.z = side * 0.79;
+      }
+      mesh(mark, boxGeometry, H.curse, [0, 0.392, 0.002], [0.035, 0.035, 0.004]).rotation.z = Math.PI / 4;
+      mark.updateMatrix();
+      for (const part of mark.children) part.applyMatrix4(mark.matrix);
+      this.seal.add(...mark.children);
+    }
     mesh(this.seal, new THREE.CircleGeometry(0.62, 32), H.curseSoft, [0, 0, -0.004], [1, 1, 1]);
     bake(this.seal);
     foyer.add(this.seal);
@@ -496,7 +537,7 @@ export class HorrorProps {
       rig.root.rotation.y = m.facing;
       // Duck under door lintels.
       let crouch = 0;
-      for (const k of CONNECTIONS) { const c = openingCentre(k); if (k.height < 2.4 && Math.hypot(m.x - c.x, m.z - c.z) < 0.8) crouch = 1; }
+      for (const c of lintels) if (Math.hypot(m.x - c.x, m.z - c.z) < 0.8) crouch = 1;
       if (Math.abs(m.x - CELLAR.x) < 0.9 && m.z < CELLAR.z + 0.6) crouch = 1;
       rig.pose(m.clip, time, crouch);
       // Coming up out of the cellar: it rises from the steps.
@@ -507,7 +548,9 @@ export class HorrorProps {
     this.cellarDoor.rotation.y = -this.opening.cellar * 1.6;
     // Stair gate, vines, seal and charm
     this.opening.gate += ((puzzle.stairsOpen ? 1 : 0) - this.opening.gate) * Math.min(1, dt * 1.5);
-    this.gateLeaves.forEach((leaf, i) => { leaf.rotation.y = (i === 0 ? -1 : 1) * this.opening.gate * 1.7; });
+    for (let i = 0; i < this.gateLeaves.length; i++) {
+      this.gateLeaves[i].rotation.y = (i === 0 ? -1 : 1) * this.opening.gate * 1.7;
+    }
     this.opening.vines += ((puzzle.vinesCleared ? 0 : 1) - this.opening.vines) * Math.min(1, dt * 1.2);
     this.vines.visible = this.opening.vines > 0.02;
     this.vines.scale.set(1, Math.max(0.02, this.opening.vines), 1);
@@ -517,12 +560,14 @@ export class HorrorProps {
     this.charm.scale.setScalar(1 + Math.sin(time * 1.7) * 0.04);
     this.letter.visible = puzzle.opened.includes('safe');
     // Inhabitants
-    let fxProgress = 0;
-    for (const person of v.inhabitants ?? []) {
+    this.fx.begin();
+    this.playerEyes.set(v.player.x, v.player.y + 1.4, v.player.z);
+    if (v.inhabitants) for (const person of v.inhabitants) {
       const human = this.humans.get(person.id)!;
       const before = person.form === 'cursed' || (person.form === 'transforming' && person.transform < 0.6);
       const visible = shown(person.area);
-      if (person.form === 'transforming') { fxProgress = person.transform; this.fx.group.position.set(person.x, 0, person.z); }
+      if (visible && person.form !== 'restored') this.fx.add(person, time);
+      const glance = person.area === v.area && !v.player.hidden && Math.hypot(person.x - v.player.x, person.z - v.player.z) < 3.5;
       const vanish = person.form === 'transforming' ? 1 - smooth((person.transform - 0.4) / 0.2) : 1;
       const appear = person.form === 'transforming' ? smooth((person.transform - 0.6) / 0.25) : 1;
       if (person.id === 'gardener') {
@@ -531,21 +576,24 @@ export class HorrorProps {
         this.scarecrow.root.rotation.y = person.facing;
         this.scarecrow.root.scale.setScalar(vanish);
         const flower = obj('flower-2');
-        this.scarecrow.pose(person.clip, time, Math.sign(Math.sin(Math.atan2(flower.x - person.x, flower.z - person.z) - person.facing)) || 1);
+        this.scarecrow.pose(person.clip, time, Math.sign(Math.sin(Math.atan2(flower.x - person.x, flower.z - person.z) - person.facing)) || 1, vanish);
       } else {
         this.ghost.root.visible = visible && before;
         this.ghost.root.position.set(person.x, 0, person.z);
         this.ghost.root.rotation.y = person.facing;
+        this.ghost.root.scale.setScalar(vanish);
+        this.ghost.setGaze(glance && person.clip === 'float' ? this.playerEyes : null);
         this.ghost.pose(person.clip, time, vanish);
       }
       human.root.visible = visible && !before;
       human.root.position.set(person.x, 0, person.z);
       human.root.rotation.y = person.facing;
       human.root.scale.setScalar(0.4 + appear * 0.6);
+      human.setGlow(person.form === 'transforming' ? 0.8 * (1 - smooth((person.transform - 0.6) / 0.4)) : 0);
+      human.setGaze(glance && (person.clip === 'idle' || person.clip === 'talk') ? this.playerEyes : null);
       human.pose(person.clip === 'float' || person.clip === 'still' ? 'idle' : person.clip, time, (time * 0.5) % 1);
-      if (person.form === 'restored') this.wasRestored.add(person.id);
     }
-    this.fx.update(fxProgress, time);
+    this.fx.end();
   }
 }
 
