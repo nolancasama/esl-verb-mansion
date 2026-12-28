@@ -4,6 +4,7 @@ import { CAMERAS, CONNECTIONS, type ConnectionDef, type CameraZone } from '../da
 import { archMaterials, buildRoom, CUT } from './architecture';
 import { panelledDoor } from './archkit';
 import { RoomLighting } from './lighting';
+import { onQualityChange, quality, qualityPreset, type QualitySettings } from './quality';
 import { buildCloset, buildClock, buildFurnishing } from './furnishings';
 import { PuzzleProps } from './puzzles';
 import { buildFurniture, RoomProps } from './rooms';
@@ -114,6 +115,15 @@ export class MansionView {
   private height = 1;
   private hardwareRenderer = 'WebGL';
   private resizeObserver: ResizeObserver;
+  /** Adaptive render scale (1 = the preset's own scale), lowered when frames are slow and raised again slowly. */
+  private adaptive = 1;
+  private frameAverage = 1 / 60;
+  private lastFrame = 0;
+  private slowFor = 0;
+  private fastFor = 0;
+  private settleUntil = 0;
+  private settleKey = '';
+  private readonly adaptiveEnabled = !/[?&]adaptive=0\b/.test(typeof location === 'undefined' ? '' : location.search);
   private lastSnapshot: ViewSnapshot | null = null;
   private pointerDown: (event: PointerEvent) => void;
 
@@ -131,9 +141,9 @@ export class MansionView {
     this.renderer.clippingPlanes = [this.clip];
     // One small shadow map over the active area shows how high the box and platform are.
     this.renderer.shadowMap.enabled = true;
-    this.light.castShadow = true;
-    this.light.shadow.mapSize.set(1024, 1024);
     this.light.shadow.normalBias = 0.03;
+    this.applyQuality(quality(), false);
+    onQualityChange(settings => this.applyQuality(settings, true));
     Object.assign(this.light.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 40 });
     this.scene.add(this.light, this.light.target);
     for (const size of [0.3, 0.3, 0.3, 0.34]) this.blobs.push(mesh(this.scene, blobGeometry, blobMaterial, [0, 0, 0], [size, 1, size]));
@@ -355,7 +365,50 @@ export class MansionView {
   private resize() {
     this.width = Math.max(1, this.host.clientWidth);
     this.height = Math.max(1, this.host.clientHeight);
+    const q = quality();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.maxPixelRatio) * q.renderScale * this.adaptive);
     this.renderer.setSize(this.width, this.height);
+  }
+
+  /** Presets change only how the one scene is rendered (resolution, shadow map), never what is in it. */
+  private applyQuality(q: QualitySettings, live: boolean) {
+    this.light.castShadow = q.shadowMapSize > 0;
+    if (q.shadowMapSize > 0) this.light.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+    this.renderer.shadowMap.type = q.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.light.shadow.map?.dispose();
+    this.light.shadow.map = null;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.adaptive = 1;
+    this.slowFor = this.fastFor = 0;
+    this.settleUntil = performance.now() + 2000;
+    if (live) this.resize();
+  }
+
+  /**
+   * Keeps classroom frame rates near 30 FPS: if frames average slower than 1/30 s for about 2 s the render scale drops a
+   * step (down to the preset's minimum); after about 5 s comfortably faster than 1/45 s it climbs back. Area changes and
+   * switches into first person settle for 2 s first, so shader warm-up never counts.
+   */
+  private adaptFrame(key: string) {
+    const now = performance.now();
+    const frame = this.lastFrame ? Math.min(.25, (now - this.lastFrame) / 1000) : 1 / 60;
+    this.lastFrame = now;
+    this.frameAverage += (frame - this.frameAverage) * .08;
+    if (key !== this.settleKey) { this.settleKey = key; this.settleUntil = now + 2000; }
+    if (!this.adaptiveEnabled || now < this.settleUntil) { this.slowFor = this.fastFor = 0; return; }
+    const q = quality(), floor = q.minRenderScale / q.renderScale;
+    if (this.frameAverage > 1 / 30) { this.slowFor += frame; this.fastFor = 0; }
+    else if (this.frameAverage < 1 / 45) { this.fastFor += frame; this.slowFor = 0; }
+    else this.slowFor = this.fastFor = 0;
+    let next = this.adaptive;
+    if (this.slowFor > 2 && this.adaptive > floor + 1e-3) next = Math.max(floor, this.adaptive - .1);
+    else if (this.fastFor > 5 && this.adaptive < 1) next = Math.min(1, this.adaptive + .1);
+    if (next !== this.adaptive) {
+      this.adaptive = next;
+      this.slowFor = this.fastFor = 0;
+      this.settleUntil = now + 1000;
+      this.resize();
+    }
   }
 
   update(snapshot: ViewSnapshot, dt: number) {
@@ -477,6 +530,7 @@ export class MansionView {
     this.renderer.clippingPlanes = firstPerson || this.overview ? [] : [this.clip];
     const camera = firstPerson ? this.eyes : this.camera;
     this.lighting.update(snapshot.area, dt, this.camAim, camera);
+    this.adaptFrame(snapshot.area + (firstPerson ? ':eyes' : ''));
     this.renderer.render(this.scene, camera);
   }
 
@@ -661,7 +715,8 @@ export class MansionView {
   }
   info() {
     const fp = this.firstPerson.key ? { blend: this.firstPerson.blend, fov: this.eyes.fov, position: this.eyes.position.toArray().map(n => +n.toFixed(3)) } : null;
-    return { breakdown: this.breakdown(), calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, renderer: this.hardwareRenderer, camera: fp ? 'first-person' : 'room', firstPerson: fp };
+    return { breakdown: this.breakdown(), calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, renderer: this.hardwareRenderer, camera: fp ? 'first-person' : 'room', firstPerson: fp,
+      quality: { preset: qualityPreset(), renderScale: +(quality().renderScale * this.adaptive).toFixed(2), pixelRatio: this.renderer.getPixelRatio(), fps: Math.round(1 / this.frameAverage), shadowMap: this.light.castShadow ? quality().shadowMapSize : 0 } };
   }
 
   dispose() {

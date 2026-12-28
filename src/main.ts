@@ -4,6 +4,7 @@ import { MansionUI } from './ui/ui';
 import { MansionAudio } from './audio/audio';
 import type { Difficulty } from './sim/contract';
 import { DEFAULT_DIFFICULTY } from './data/monster';
+import { mountQualityButton } from './ui/quality';
 
 const host = document.querySelector<HTMLElement>('#app')!;
 const world = document.createElement('div');
@@ -39,6 +40,7 @@ let view: MansionView | null = null;
 try {
   view = new MansionView(world, id => mansion.select(id));
   view.setObjects(mansion.objects());
+  mountQualityButton(document);
 } catch { ui.showNoWebGL(); }
 
 function consumeEvents(): void {

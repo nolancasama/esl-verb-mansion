@@ -226,6 +226,9 @@ sitting room) and around furniture inside rooms.
 - **Typing in danger.** While the command box is focused, or a document/lock/look view is open, and threat >= 3, it moves at
   `typingSlow` x speed for at most `typingBudget` s per encounter (refilled after it leaves the player's area).
 - **Difficulty** (こわさ setting and `?monster=off|gentle|normal`): off (never wakes), gentle (default), normal.
+- **Graphics** (がしつ button and `?quality=chromebook|standard|high`, remembered per device): かるい (Chromebook, default) / ふつう / きれい.
+  Same scene in every preset (resolution, shadow map size and filtering, particles, real lamp lights differ). An adaptive render
+  scale protects 30 FPS (`?adaptive=0` turns it off).
 - **Warnings that work without sound:** threat level 0-4 in the snapshot -> an on-screen indicator, a dark pulsing vignette
   when it is in the same area or chasing, the following dog growls 「ウゥ……！」 when it is next door; footsteps, a low drone
   and a heartbeat when chasing; 「……いったみたい。」 when it leaves the player's area while they are hidden.

@@ -263,3 +263,7 @@ first, then the same standard everywhere. Changes made while reviewing it:
   tint was invisible on coarse floor grids. Ceiling pendants became wall sconces: ceilings are not drawn in the room view,
   so pendants floated. The study hearth moved to the north wall, facing the camera (on the west wall it hid behind the
   armchair and overlapped the window). Chandelier crystals are smaller, fewer and candle-warm.
+- **Presets in practice (controller).** The がしつ button (かるい / ふつう / きれい) sits beside こわさ and switches live. The
+  adaptive scale steps 0.1 at a time: down after ~2 s averaging slower than 1/30 s, up after ~5 s faster than 1/45 s, never
+  within 2 s of an area change or entering first person (shader warm-up). The perf tier checks that all presets draw the same
+  calls and triangles and logs FPS and p95 frame time as a desktop figure.

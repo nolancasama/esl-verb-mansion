@@ -119,6 +119,7 @@ button[aria-expanded="true"] { background: #ffe4a8; }
 #caught p { margin: 8px; font-size: 30px; font-weight: 700; }
 #caught .caught-2 { font-size: 20px; opacity: clamp(0, calc(var(--t, 0) * 4 - 2.4), 1); }
 #difficulty-toggle { background: #ece6ff; }
+#quality-toggle { background: #e9f1e6; }
 /* Hiding: the live room seen through the place's opening. */
 #hide-veil { position: fixed; inset: 0; pointer-events: none; animation: veil-in .5s ease-out; }
 @keyframes veil-in { from { opacity: 0; } to { opacity: 1; } }
